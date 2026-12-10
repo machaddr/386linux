@@ -1,0 +1,285 @@
+diff --git a/arch/x86/include/asm/processor.h b/arch/x86/include/asm/processor.h
+index ec9db0d..f4366b3 100644
+--- a/arch/x86/include/asm/processor.h
++++ b/arch/x86/include/asm/processor.h
+@@ -151,6 +151,10 @@ struct cpuinfo_x86 {
+ 		__u32		x86_vfm;
+ 	};
+ 	__u8			x86_stepping;
++	bool			x86_signature_known; /* CPUID.1 or a vendor ID register */
++#ifdef CONFIG_X86_32
++	bool			wp_works_ok;	/* Supervisor read-only PTE test */
++#endif
+ 	union {
+ 		// MSR_IA32_PLATFORM_ID[52-50]
+ 		__u8			intel_platform_id;
+diff --git a/arch/x86/kernel/cpu/common.c b/arch/x86/kernel/cpu/common.c
+index 8774bf8..a27ff23 100644
+--- a/arch/x86/kernel/cpu/common.c
++++ b/arch/x86/kernel/cpu/common.c
+@@ -193,9 +193,9 @@ static void default_init(struct cpuinfo_x86 *c)
+ 	if (c->cpuid_level == -1) {
+ 		/* No cpuid. It must be an ancient CPU */
+ 		if (c->x86 == 4)
+-			strcpy(c->x86_model_id, "486");
++			strcpy(c->x86_model_id, "80486-class processor");
+ 		else if (c->x86 == 3)
+-			strcpy(c->x86_model_id, "386");
++			strcpy(c->x86_model_id, "80386-class processor");
+ 	}
+ #endif
+ }
+@@ -960,6 +960,7 @@ void cpu_detect(struct cpuinfo_x86 *c)
+ 	c->x86		= cpuid_family(l1);
+ 	c->x86_model	= cpuid_model(l1);
+ 	c->x86_stepping	= l1->stepping;
++	c->x86_signature_known = true;
+ 
+ 	if (l1->clflush) {
+ 		c->x86_clflush_size	= l1->clflush_size * 8;
+@@ -1147,6 +1148,7 @@ static void identify_cpu_without_cpuid(struct cpuinfo_x86 *c)
+ 	else
+ 		c->x86 = 3;
+ 
++	c->x86_vendor = X86_VENDOR_UNKNOWN;
+ 	for (i = 0; i < X86_VENDOR_NUM; i++)
+ 		if (cpu_devs[i] && cpu_devs[i]->c_identify) {
+ 			c->x86_vendor_id[0] = 0;
+@@ -1184,7 +1186,8 @@ static void identify_cpu_without_cpuid(struct cpuinfo_x86 *c)
+ 	VULNWL(HYGON, family, X86_MODEL_ANY, whitelist)
+ 
+ static const __initconst struct x86_cpu_id cpu_vuln_whitelist[] = {
+-	VULNWL(ANY,	4, X86_MODEL_ANY,	NO_SPECULATION),
++	VULNWL(ANY,	3, X86_MODEL_ANY,	NO_SPECULATION | NO_ITLB_MULTIHIT),
++	VULNWL(ANY,	4, X86_MODEL_ANY,	NO_SPECULATION | NO_ITLB_MULTIHIT),
+ 	VULNWL(CENTAUR,	5, X86_MODEL_ANY,	NO_SPECULATION),
+ 	VULNWL(INTEL,	5, X86_MODEL_ANY,	NO_SPECULATION),
+ 	VULNWL(NSC,	5, X86_MODEL_ANY,	NO_SPECULATION),
+@@ -1468,7 +1471,7 @@ static void __init cpu_set_bug_bits(struct cpuinfo_x86 *c)
+ {
+ 	u64 x86_arch_cap_msr = x86_read_arch_cap_msr();
+ 
+-	if (cpu_has_old_microcode()) {
++	if (c->x86 > 4 && cpu_has_old_microcode()) {
+ 		pr_warn("x86/CPU: Running old microcode\n");
+ 		setup_force_cpu_bug(X86_BUG_OLD_MICROCODE);
+ 		add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_STILL_OK);
+@@ -1974,6 +1977,23 @@ void check_null_seg_clears_base(struct cpuinfo_x86 *c)
+ 
+ static void generic_identify(struct cpuinfo_x86 *c)
+ {
++	/*
++	 * ESPFIX is a strange bug.  All real CPUs have it.  Paravirt
++	 * systems that run Linux at CPL > 0 may or may not have the
++	 * issue, but, even if they have the issue, there's absolutely
++	 * nothing we can do about it because we can't use the real IRET
++	 * instruction.
++	 *
++	 * NB: For the time being, only 32-bit kernels support
++	 * X86_BUG_ESPFIX as such.  64-bit kernels directly choose
++	 * whether to apply espfix using paravirt hooks.  If any
++	 * non-paravirt system ever shows up that does *not* have the
++	 * ESPFIX issue, we can change this.
++	 */
++#ifdef CONFIG_X86_32
++	set_cpu_bug(c, X86_BUG_ESPFIX);
++#endif
++
+ 	c->extended_cpuid_level = 0;
+ 
+ 	if (!cpuid_feature())
+@@ -1993,22 +2013,6 @@ static void generic_identify(struct cpuinfo_x86 *c)
+ 
+ 	get_model_name(c); /* Default name */
+ 
+-	/*
+-	 * ESPFIX is a strange bug.  All real CPUs have it.  Paravirt
+-	 * systems that run Linux at CPL > 0 may or may not have the
+-	 * issue, but, even if they have the issue, there's absolutely
+-	 * nothing we can do about it because we can't use the real IRET
+-	 * instruction.
+-	 *
+-	 * NB: For the time being, only 32-bit kernels support
+-	 * X86_BUG_ESPFIX as such.  64-bit kernels directly choose
+-	 * whether to apply espfix using paravirt hooks.  If any
+-	 * non-paravirt system ever shows up that does *not* have the
+-	 * ESPFIX issue, we can change this.
+-	 */
+-#ifdef CONFIG_X86_32
+-	set_cpu_bug(c, X86_BUG_ESPFIX);
+-#endif
+ }
+ 
+ /*
+@@ -2022,6 +2026,7 @@ static void identify_cpu(struct cpuinfo_x86 *c)
+ 	c->x86_cache_size = 0;
+ 	c->x86_vendor = X86_VENDOR_UNKNOWN;
+ 	c->x86_model = c->x86_stepping = 0;	/* So far unknown... */
++	c->x86_signature_known = false;
+ 	c->x86_vendor_id[0] = '\0'; /* Unset */
+ 	c->x86_model_id[0] = '\0';  /* Unset */
+ #ifdef CONFIG_X86_64
+@@ -2224,12 +2229,10 @@ void print_cpu_info(struct cpuinfo_x86 *c)
+ 	else
+ 		pr_cont("%d86", c->x86);
+ 
+-	pr_cont(" (family: 0x%x, model: 0x%x", c->x86, c->x86_model);
+-
+-	if (c->x86_stepping || c->cpuid_level >= 0)
+-		pr_cont(", stepping: 0x%x)\n", c->x86_stepping);
+-	else
+-		pr_cont(")\n");
++	pr_cont(" (family: 0x%x", c->x86);
++	if (c->x86_signature_known)
++		pr_cont(", model: 0x%x, stepping: 0x%x", c->x86_model, c->x86_stepping);
++	pr_cont(")\n");
+ }
+ 
+ /*
+diff --git a/arch/x86/kernel/cpu/cyrix.c b/arch/x86/kernel/cpu/cyrix.c
+index 8f22085..42f5b7d 100644
+--- a/arch/x86/kernel/cpu/cyrix.c
++++ b/arch/x86/kernel/cpu/cyrix.c
+@@ -29,6 +29,7 @@ static void __do_cyrix_devid(unsigned char *dir0, unsigned char *dir1)
+ 	getCx86(0xc0);   /* dummy to change bus */
+ 
+ 	if (getCx86(CX86_CCR3) == ccr3) {       /* no DEVID regs. */
++		*dir1 = 0;
+ 		ccr2 = getCx86(CX86_CCR2);
+ 		setCx86(CX86_CCR2, ccr2 ^ 0x04);
+ 		getCx86(0xc0);  /* dummy */
+@@ -211,6 +212,9 @@ static void init_cyrix(struct cpuinfo_x86 *c)
+ 	/* common case step number/rev -- exceptions handled below */
+ 	c->x86_model = (dir1 >> 4) + 1;
+ 	c->x86_stepping = dir1 & 0xf;
++	/* 0xfd and 0xfe are software tags for CPUs with no DIR registers. */
++	if (dir0 != 0xfd && dir0 != 0xfe)
++		c->x86_signature_known = true;
+ 
+ 	/* Now cook; the original recipe is by Channing Corn, from Cyrix.
+ 	 * We do the same thing for each generation: we work out
+@@ -332,7 +336,7 @@ static void init_cyrix(struct cpuinfo_x86 *c)
+ 		switch (dir0_lsn) {
+ 		case 0xd:  /* either a 486SLC or DLC w/o DEVID */
+ 			dir0_msn = 0;
+-			p = Cx486_name[!!boot_cpu_has(X86_FEATURE_FPU)];
++			p = "SLC/DLC";
+ 			break;
+ 
+ 		case 0xe:  /* a 486S A step */
+@@ -410,15 +414,19 @@ static void cyrix_identify(struct cpuinfo_x86 *c)
+ 	if (c->x86 == 4 && test_cyrix_52div()) {
+ 		unsigned char dir0, dir1;
+ 
++		/*
++		 * DIV leaves its condition flags undefined. An emulator can
++		 * preserve them without emulating a Cyrix CPU. Require a
++		 * writable CCR2 or CCR3 before publishing a vendor ID.
++		 */
++		do_cyrix_devid(&dir0, &dir1);
++		if (dir0 == 0xfd)
++			return;
++
+ 		strcpy(c->x86_vendor_id, "CyrixInstead");
+ 		c->x86_vendor = X86_VENDOR_CYRIX;
+ 
+-		/* Actually enable cpuid on the older cyrix */
+-
+-		/* Retrieve CPU revisions */
+-
+-		do_cyrix_devid(&dir0, &dir1);
+-
++		/* Enable CPUID on older Cyrix processors which implement it. */
+ 		dir0 >>= 4;
+ 
+ 		/* Check it is an affected model */
+diff --git a/arch/x86/kernel/cpu/proc.c b/arch/x86/kernel/cpu/proc.c
+index 6571d43..a351719 100644
+--- a/arch/x86/kernel/cpu/proc.c
++++ b/arch/x86/kernel/cpu/proc.c
+@@ -40,13 +40,13 @@ static void show_cpuinfo_misc(struct seq_file *m, struct cpuinfo_x86 *c)
+ 		   "fpu\t\t: %s\n"
+ 		   "fpu_exception\t: %s\n"
+ 		   "cpuid level\t: %d\n"
+-		   "wp\t\t: yes\n",
++		   "wp\t\t: %s\n",
+ 		   str_yes_no(boot_cpu_has_bug(X86_BUG_FDIV)),
+ 		   str_yes_no(boot_cpu_has_bug(X86_BUG_F00F)),
+ 		   str_yes_no(boot_cpu_has_bug(X86_BUG_COMA)),
+ 		   str_yes_no(boot_cpu_has(X86_FEATURE_FPU)),
+ 		   str_yes_no(boot_cpu_has(X86_FEATURE_FPU)),
+-		   c->cpuid_level);
++		   c->cpuid_level, str_yes_no(boot_cpu_data.wp_works_ok));
+ }
+ #else
+ static void show_cpuinfo_misc(struct seq_file *m, struct cpuinfo_x86 *c)
+@@ -69,16 +69,15 @@ static int show_cpuinfo(struct seq_file *m, void *v)
+ 	cpu = c->cpu_index;
+ 	seq_printf(m, "processor\t: %u\n"
+ 		   "vendor_id\t: %s\n"
+-		   "cpu family\t: %d\n"
+-		   "model\t\t: %u\n"
+-		   "model name\t: %s\n",
+-		   cpu,
+-		   c->x86_vendor_id[0] ? c->x86_vendor_id : "unknown",
+-		   c->x86,
+-		   c->x86_model,
++		   "cpu family\t: %d\n",
++		   cpu, c->x86_vendor_id[0] ? c->x86_vendor_id : "unknown", c->x86);
++	if (c->x86_signature_known)
++		seq_printf(m, "model\t\t: %u\n", c->x86_model);
++	else
++		seq_puts(m, "model\t\t: unknown\n");
++	seq_printf(m, "model name\t: %s\n",
+ 		   c->x86_model_id[0] ? c->x86_model_id : "unknown");
+-
+-	if (c->x86_stepping || c->cpuid_level >= 0)
++	if (c->x86_signature_known)
+ 		seq_printf(m, "stepping\t: %d\n", c->x86_stepping);
+ 	else
+ 		seq_puts(m, "stepping\t: unknown\n");
+@@ -97,6 +96,8 @@ static int show_cpuinfo(struct seq_file *m, void *v)
+ 	/* Cache size */
+ 	if (c->x86_cache_size)
+ 		seq_printf(m, "cache size\t: %u KB\n", c->x86_cache_size);
++	else if (c->x86 <= 4)
++		seq_puts(m, "cache size\t: unknown\n");
+ 
+ 	show_cpuinfo_core(m, c, cpu);
+ 	show_cpuinfo_misc(m, c);
+@@ -133,10 +134,19 @@ static int show_cpuinfo(struct seq_file *m, void *v)
+ 	if (c->x86_tlbsize > 0)
+ 		seq_printf(m, "TLB size\t: %d 4K pages\n", c->x86_tlbsize);
+ #endif
+-	seq_printf(m, "clflush size\t: %u\n", c->x86_clflush_size);
+-	seq_printf(m, "cache_alignment\t: %d\n", c->x86_cache_alignment);
+-	seq_printf(m, "address sizes\t: %u bits physical, %u bits virtual\n",
+-		   c->x86_phys_bits, c->x86_virt_bits);
++	/* Internal layout defaults do not describe a legacy chip's external bus or cache. */
++	if (c->x86 <= 4 && !cpu_has(c, X86_FEATURE_CLFLUSH)) {
++		seq_puts(m, "clflush size\t: 0\ncache_alignment\t: unknown\n");
++	} else {
++		seq_printf(m, "clflush size\t: %u\n", c->x86_clflush_size);
++		seq_printf(m, "cache_alignment\t: %d\n", c->x86_cache_alignment);
++	}
++	if (c->x86 <= 4 && c->extended_cpuid_level < 0x80000008)
++		seq_printf(m, "address sizes\t: unknown physical, %u bits virtual\n",
++			   c->x86_virt_bits);
++	else
++		seq_printf(m, "address sizes\t: %u bits physical, %u bits virtual\n",
++			   c->x86_phys_bits, c->x86_virt_bits);
+ 
+ 	seq_puts(m, "power management:");
+ 	for (i = 0; i < 32; i++) {
+diff --git a/arch/x86/mm/init_32.c b/arch/x86/mm/init_32.c
+index bfc7ebe..3098314 100644
+--- a/arch/x86/mm/init_32.c
++++ b/arch/x86/mm/init_32.c
+@@ -672,6 +672,7 @@ static void __init test_wp_bit(void)
+ 
+ 	if (copy_to_kernel_nofault((char *)fix_to_virt(FIX_WP_TEST), &z, 1)) {
+ 		clear_fixmap(FIX_WP_TEST);
++		boot_cpu_data.wp_works_ok = true;
+ 		printk(KERN_CONT "Ok.\n");
+ 		return;
+ 	}

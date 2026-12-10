@@ -1,0 +1,131 @@
+diff --git a/arch/x86/include/asm/uaccess_32.h b/arch/x86/include/asm/uaccess_32.h
+index 84f14c6..5d14d38 100644
+--- a/arch/x86/include/asm/uaccess_32.h
++++ b/arch/x86/include/asm/uaccess_32.h
+@@ -15,6 +15,7 @@ unsigned long __must_check __copy_from_user_ll_nocache_nozero
+ 		(void *to, const void __user *from, unsigned long n);
+ 
+ #ifdef CONFIG_M386
++int i386_user_cmpxchg32(u32 __user *args);
+ unsigned long __must_check i386_write_user(void __user *to, const void *from,
+ 					   unsigned long len);
+ #endif
+diff --git a/arch/x86/include/uapi/asm/prctl.h b/arch/x86/include/uapi/asm/prctl.h
+index 384e2cc..e7a48df 100644
+--- a/arch/x86/include/uapi/asm/prctl.h
++++ b/arch/x86/include/uapi/asm/prctl.h
+@@ -2,6 +2,11 @@
+ #ifndef _ASM_X86_PRCTL_H
+ #define _ASM_X86_PRCTL_H
+ 
++/* 386Linux UP ABI. arg2 points to four 32-bit words:
++ * user address, expected value, replacement, observed value (output).
++ */
++#define ARCH_386LINUX_CMPXCHG32		0x38600001
++
+ #define ARCH_SET_GS			0x1001
+ #define ARCH_SET_FS			0x1002
+ #define ARCH_GET_FS			0x1003
+diff --git a/arch/x86/kernel/process.c b/arch/x86/kernel/process.c
+index 346c438..fff2d2b 100644
+--- a/arch/x86/kernel/process.c
++++ b/arch/x86/kernel/process.c
+@@ -1064,6 +1064,10 @@ unsigned long __get_wchan(struct task_struct *p)
+ SYSCALL_DEFINE2(arch_prctl, int, option, unsigned long, arg2)
+ {
+ 	switch (option) {
++#ifdef CONFIG_M386
++	case ARCH_386LINUX_CMPXCHG32:
++		return i386_user_cmpxchg32((u32 __user *)arg2);
++#endif
+ 	case ARCH_GET_CPUID:
+ 		return get_cpuid_mode();
+ 	case ARCH_SET_CPUID:
+diff --git a/arch/x86/lib/usercopy_32.c b/arch/x86/lib/usercopy_32.c
+index e9ff2cd..818e0de 100644
+--- a/arch/x86/lib/usercopy_32.c
++++ b/arch/x86/lib/usercopy_32.c
+@@ -51,6 +51,20 @@ static bool i386_user_writable(struct mm_struct *mm, unsigned long addr)
+ 	return writable;
+ }
+ 
++/* Follow the native fault path, including automatic stack expansion. */
++static int i386_resolve_write(struct mm_struct *mm, unsigned long addr)
++{
++	bool unlocked = false;
++	int ret;
++
++	if (faulthandler_disabled() || irqs_disabled() ||
++	    !lock_mm_and_find_vma(mm, addr, NULL))
++		return -EFAULT;
++	ret = fixup_user_fault(mm, addr, FAULT_FLAG_WRITE, &unlocked);
++	mmap_read_unlock(mm);
++	return ret;
++}
++
+ /* A NULL kernel source denotes clear_user(). Return the unwritten suffix. */
+ unsigned long i386_write_user(void __user *to, const void *from, unsigned long len)
+ {
+@@ -63,8 +77,6 @@ unsigned long i386_write_user(void __user *to, const void *from, unsigned long l
+ 	while (len) {
+ 		unsigned long count = min(len, PAGE_SIZE - offset_in_page(addr));
+ 		unsigned long irqflags;
+-		bool unlocked = false;
+-		int ret;
+ 
+ 		local_irq_save(irqflags);
+ 		if (i386_user_writable(mm, addr)) {
+@@ -81,18 +93,47 @@ unsigned long i386_write_user(void __user *to, const void *from, unsigned long l
+ 		}
+ 		local_irq_restore(irqflags);
+ 
+-		if (faulthandler_disabled() || irqs_disabled())
+-			break;
+-		mmap_read_lock(mm);
+-		ret = fixup_user_fault(mm, addr, FAULT_FLAG_WRITE, &unlocked);
+-		mmap_read_unlock(mm);
+-		if (ret)
++		if (i386_resolve_write(mm, addr))
+ 			break;
+ 		/* Another task may have remapped the page while we slept. */
+ 	}
+ 	return len;
+ }
+ EXPORT_SYMBOL(i386_write_user);
++
++/*
++ * Shared-memory CAS for libc on the original 386. Interrupt exclusion on
++ * this UP kernel serializes even unrelated processes sharing an mmap.
++ * Require natural alignment so the operation fits in one checked page.
++ */
++int i386_user_cmpxchg32(u32 __user *args)
++{
++	struct mm_struct *mm = current->mm;
++	u32 in[3], old, *word;
++	unsigned long flags, addr;
++
++	if (!mm || !access_ok(args, 4 * sizeof(u32)) ||
++	    copy_from_user(in, args, sizeof(in)))
++		return -EFAULT;
++	addr = in[0];
++	word = (u32 *)addr;
++	if (!IS_ALIGNED(addr, sizeof(*word)) ||
++	    !access_ok((void __user *)addr, sizeof(*word)))
++		return -EFAULT;
++	for (;;) {
++		local_irq_save(flags);
++		if (i386_user_writable(mm, addr)) {
++			old = READ_ONCE(*word);
++			if (old == in[1])
++				WRITE_ONCE(*word, in[2]);
++			local_irq_restore(flags);
++			return put_user(old, &args[3]);
++		}
++		local_irq_restore(flags);
++		if (i386_resolve_write(mm, addr))
++			return -EFAULT;
++	}
++}
+ #endif
+ 
+ #ifdef CONFIG_X86_INTEL_USERCOPY

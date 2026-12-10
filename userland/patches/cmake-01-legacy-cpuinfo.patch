@@ -1,0 +1,18 @@
+--- Source/kwsys/SystemInformation.cxx
++++ Source/kwsys/SystemInformation.cxx
+@@ -3645,9 +3645,12 @@
+           return this->ExtractValueFromCpuInfoFile(buffer, word, pos2);
+         }
+       }
+-      buffer.erase(0, pos + 2);
+-      buffer.resize(pos2 - pos - 2);
+-      return buffer;
++      // Legacy x86 kernels can emit empty entries such as "flags\t\t:".
++      size_t value = pos + 1;
++      while (value < pos2 && (buffer[value] == ' ' || buffer[value] == '\t')) {
++        ++value;
++      }
++      return buffer.substr(value, pos2 - value);
+     }
+   }
+   this->CurrentPositionInFile = std::string::npos;

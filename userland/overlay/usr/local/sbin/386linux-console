@@ -1,0 +1,19 @@
+#!/bin/sh
+# tty0 maps to the active virtual console. agetty acquires a concrete tty.
+tty=tty1
+speed=38400
+term=linux
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in
+        console=tty0|console=tty1) tty=tty1; speed=38400; term=linux ;;
+        console=ttyS[0-3]|console=ttyS[0-3],*)
+            port=${arg#console=}
+            tty=${port%%,*}
+            speed=9600
+            case "$port" in
+                *,*) baud=${port#*,}; baud=${baud%%[!0-9]*}; [ -z "$baud" ] || speed=$baud ;;
+            esac
+            term=vt100 ;;
+    esac
+done
+exec /sbin/agetty -L --skip-login --login-program /usr/local/sbin/386linux-login "$tty" "$speed" "$term"

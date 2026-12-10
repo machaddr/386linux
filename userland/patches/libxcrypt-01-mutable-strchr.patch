@@ -1,0 +1,17 @@
+libxcrypt writes through hptr in encode64. The backing yescrypt buffer is
+mutable. Preserve its type when using C23's qualified strchr prototype.
+
+--- lib/crypt-gost-yescrypt.c
++++ lib/crypt-gost-yescrypt.c
+@@ -133,3 +133,3 @@
+   /* extract yescrypt output from "$y$param$salt$output" */
+-  char *hptr = strchr ((const char *) intbuf->retval + 3, '$');
++  char *hptr = strchr ((char *) intbuf->retval + 3, '$');
+   if (!hptr)
+--- lib/crypt-sm3-yescrypt.c
++++ lib/crypt-sm3-yescrypt.c
+@@ -138,3 +138,3 @@
+   /* extract yescrypt output from "$y$param$salt$output" */
+-  char *hptr = strchr ((const char *) intbuf->retval + 3, '$');
++  char *hptr = strchr ((char *) intbuf->retval + 3, '$');
+   if (!hptr)

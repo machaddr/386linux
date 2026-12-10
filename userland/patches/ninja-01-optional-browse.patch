@@ -1,0 +1,19 @@
+--- configure.py
++++ configure.py
+@@ -232,6 +232,8 @@
+ parser.add_option('--with-python', metavar='EXE',
+                   help='use EXE as the Python interpreter',
+                   default=os.path.basename(sys.executable))
++parser.add_option('--without-browse', action='store_true',
++                  help='omit the Python-based build graph web browser')
+ parser.add_option('--force-pselect', action='store_true',
+                   help='ppoll() is used by default where available, '
+                        'but some platforms may need to use pselect instead',)
+@@ -421,2 +423,2 @@
+-if platform.supports_ninja_browse():
++if platform.supports_ninja_browse() and not options.without_browse:
+     cflags.append('-DNINJA_HAVE_BROWSE')
+@@ -491,2 +493,2 @@
+-if platform.supports_ninja_browse():
++if platform.supports_ninja_browse() and not options.without_browse:
+     n.comment('browse_py.h is used to inline browse.py.')

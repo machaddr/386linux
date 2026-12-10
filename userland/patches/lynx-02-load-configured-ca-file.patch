@@ -1,0 +1,24 @@
+--- WWW/Library/Implementation/HTTLS.c
++++ WWW/Library/Implementation/HTTLS.c
+@@ -228,6 +228,21 @@
+ 	    SSL_CTX_set_mode(ssl_ctx, SSL_MODE_RELEASE_BUFFERS);
+ #endif
+ 	    SSL_CTX_set_default_verify_paths(ssl_ctx);
++	    {
++		const char *certfile = LYGetEnv("SSL_CERT_FILE");
++
++		/* LibreSSL does not read SSL_CERT_FILE in its default paths.
++		 * Honor Lynx's configured CA file for this backend as well. */
++		if (!non_empty(certfile))
++		    certfile = SSL_cert_file;
++		if (non_empty(certfile)
++		    && SSL_CTX_load_verify_locations(ssl_ctx, certfile, NULL) != 1) {
++		    HTAlert(gettext("Unable to load SSL CA certificate file."));
++		    SSL_CTX_free(ssl_ctx);
++		    ssl_ctx = NULL;
++		    return NULL;
++		}
++	    }
+ 	    SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER, HTSSLCallback);
+ 	}
+ #endif /* SSLEAY_VERSION_NUMBER < 0x0800 */

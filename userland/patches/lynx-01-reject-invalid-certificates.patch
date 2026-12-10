@@ -1,0 +1,32 @@
+--- WWW/Library/Implementation/HTTLS.c
++++ WWW/Library/Implementation/HTTLS.c
+@@ -167,7 +167,8 @@
+ static int HTSSLCallback(int preverify_ok, X509_STORE_CTX * x509_ctx GCC_UNUSED)
+ {
+     char *msg = NULL;
+-    int result = 1;
++    int result = (preverify_ok || ssl_okay
++                  || ssl_noprompt == FORCE_PROMPT_YES);
+ 
+ #ifdef USE_X509_SUPPORT
+     HTSprintf0(&msg,
+@@ -178,15 +179,15 @@
+     FREE(msg);
+ #endif
+ 
+-    if (!(preverify_ok || ssl_okay || ssl_noprompt)) {
++    if (!result) {
+ #ifdef USE_X509_SUPPORT
+ 	SSL_single_prompt(&msg,
+ 			  X509_verify_cert_error_string((long)
+ 							X509_STORE_CTX_get_error(x509_ctx)));
+-	if (HTForcedPrompt(ssl_noprompt, msg, NO))
++	if (HTForcedPrompt(ssl_noprompt, msg, NO)) {
+ 	    ssl_okay = 1;
+-	else
+-	    result = 0;
++	    result = 1;
++	}
+ #endif
+ 
+ 	FREE(msg);

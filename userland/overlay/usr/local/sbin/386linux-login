@@ -1,0 +1,9 @@
+#!/bin/sh
+export HOME=/root USER=root LOGNAME=root
+cd "$HOME" || exit 1
+if grep -q ' /boot vfat ' /proc/mounts; then
+    echo '386Linux console ready'
+else
+    echo '386Linux recovery console (/boot unavailable)'
+fi
+exec /bin/bash --login -i

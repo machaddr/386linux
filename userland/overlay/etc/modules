@@ -1,0 +1,2 @@
+# One module name per line for hardware that cannot advertise a modalias.
+# Persistent board settings go in /etc/modprobe.d/*.conf.

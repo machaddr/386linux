@@ -1,0 +1,8 @@
+# device       mountpoint  type   options                dump pass
+LABEL=386ROOT  /           ext4   noatime,commit=60,nobarrier,errors=remount-ro 0 1
+/swapfile      none        swap   sw,nofail              0 0
+LABEL=386BOOT  /boot       vfat   defaults,umask=0077    0 0
+proc           /proc       proc   defaults                0 0
+sysfs          /sys        sysfs  defaults                0 0
+tmpfs          /run        tmpfs  mode=0755,nodev,nosuid  0 0
+devpts         /dev/pts    devpts gid=5,mode=620          0 0

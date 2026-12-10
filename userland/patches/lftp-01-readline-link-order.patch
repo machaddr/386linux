@@ -1,0 +1,22 @@
+--- m4/lftp_lib_readline.m4
++++ m4/lftp_lib_readline.m4
+@@ -132,7 +132,7 @@
+         CPPFLAGS="$CPPFLAGS -I$readline_include_dir"
+ 
+         saved_LIBS="$LIBS"
+-        LIBS="$LIBS $readline_lib_flags"
++        LIBS="$readline_lib_flags $LIBS"
+ 
+         saved_LDFLAGS="$LDFLAGS"
+         LDFLAGS="$LDFLAGS $readline_ld_flags"
+--- configure
++++ configure
+@@ -71040,7 +71040,7 @@
+         CPPFLAGS="$CPPFLAGS -I$readline_include_dir"
+ 
+         saved_LIBS="$LIBS"
+-        LIBS="$LIBS $readline_lib_flags"
++        LIBS="$readline_lib_flags $LIBS"
+ 
+         saved_LDFLAGS="$LDFLAGS"
+         LDFLAGS="$LDFLAGS $readline_ld_flags"

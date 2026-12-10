@@ -1,0 +1,6 @@
+id:2:initdefault:
+si::sysinit:/etc/init.d/386linux
+co:2345:respawn:/usr/local/sbin/386linux-console
+ca::ctrlaltdel:/sbin/shutdown -r now
+l0:0:wait:/etc/init.d/386linux-stop halt
+l6:6:wait:/etc/init.d/386linux-stop reboot

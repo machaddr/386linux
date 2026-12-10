@@ -1,0 +1,16 @@
+root:x:0:
+kmem:x:2:
+tty:x:5:
+disk:x:6:
+lp:x:7:
+dialout:x:20:
+cdrom:x:24:
+floppy:x:25:
+tape:x:26:
+audio:x:29:
+video:x:44:
+input:x:100:
+clock:x:101:
+dhcpcd:x:102:
+sshd:x:103:
+nogroup:x:65534:

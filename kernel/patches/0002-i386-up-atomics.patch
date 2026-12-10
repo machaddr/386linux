@@ -1,0 +1,277 @@
+diff --git a/arch/x86/Kconfig b/arch/x86/Kconfig
+index 73e88be..2291ab0 100644
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -112,7 +112,7 @@ config X86
+ 	select ARCH_HAS_UBSAN
+ 	select ARCH_HAS_DEBUG_WX
+ 	select ARCH_HAS_ZONE_DMA_SET if EXPERT
+-	select ARCH_HAVE_NMI_SAFE_CMPXCHG
++	select ARCH_HAVE_NMI_SAFE_CMPXCHG if !M386
+ 	select ARCH_HAVE_EXTRA_ELF_NOTES
+ 	select ARCH_MEMORY_ORDER_TSO
+ 	select ARCH_MHP_MEMMAP_ON_MEMORY_ENABLE
+@@ -239,7 +239,7 @@ config X86
+ 	select HAVE_EFFICIENT_UNALIGNED_ACCESS
+ 	select HAVE_EISA			if X86_32
+ 	select HAVE_EXIT_THREAD
+-	select HAVE_FUTEX_ROBUST_UNLOCK
++	select HAVE_FUTEX_ROBUST_UNLOCK if !M386
+ 	select HAVE_GENERIC_TIF_BITS
+ 	select HAVE_GUP_FAST
+ 	select HAVE_FENTRY			if X86_64 || DYNAMIC_FTRACE
+diff --git a/arch/x86/include/asm/cmpxchg.h b/arch/x86/include/asm/cmpxchg.h
+index a88b06f..fc101d0 100644
+--- a/arch/x86/include/asm/cmpxchg.h
++++ b/arch/x86/include/asm/cmpxchg.h
+@@ -82,6 +82,10 @@ extern void __add_wrong_size(void)
+  * store NEW in MEM.  Return the initial value in MEM.  Success is
+  * indicated by comparing RETURN with OLD.
+  */
++#ifdef CONFIG_M386
++#include <asm/cmpxchg_386.h>
++#define __raw_cmpxchg(ptr, old, new, size, lock) i386_cmpxchg(ptr, old, new)
++#else
+ #define __raw_cmpxchg(ptr, old, new, size, lock)			\
+ ({									\
+ 	__typeof__(*(ptr)) __ret;					\
+@@ -129,6 +133,7 @@ extern void __add_wrong_size(void)
+ 	}								\
+ 	__ret;								\
+ })
++#endif
+ 
+ #define __cmpxchg(ptr, old, new, size)					\
+ 	__raw_cmpxchg((ptr), (old), (new), (size), LOCK_PREFIX)
+@@ -155,6 +160,9 @@ extern void __add_wrong_size(void)
+ 	__cmpxchg_local(ptr, old, new, sizeof(*(ptr)))
+ 
+ 
++#ifdef CONFIG_M386
++#define __raw_try_cmpxchg(_ptr, _pold, _new, size, lock) i386_try_cmpxchg(_ptr, _pold, _new)
++#else
+ #define __raw_try_cmpxchg(_ptr, _pold, _new, size, lock)		\
+ ({									\
+ 	bool success;							\
+@@ -213,6 +221,7 @@ extern void __add_wrong_size(void)
+ 		*_old = __old;						\
+ 	likely(success);						\
+ })
++#endif
+ 
+ #define __try_cmpxchg(ptr, pold, new, size)				\
+ 	__raw_try_cmpxchg((ptr), (pold), (new), (size), LOCK_PREFIX)
+@@ -238,7 +247,12 @@ extern void __add_wrong_size(void)
+  *
+  * xadd() is locked when multiple CPUs are online
+  */
++#ifdef CONFIG_M386
++#define __xadd(ptr, inc, lock) i386_xadd(ptr, inc)
++#else
+ #define __xadd(ptr, inc, lock)	__xchg_op((ptr), (inc), xadd, lock)
++#endif
++
+ #define xadd(ptr, inc)		__xadd((ptr), (inc), LOCK_PREFIX)
+ 
+ #endif	/* ASM_X86_CMPXCHG_H */
+diff --git a/arch/x86/include/asm/cmpxchg_386.h b/arch/x86/include/asm/cmpxchg_386.h
+new file mode 100644
+index 0000000..ce6ff22
+--- /dev/null
++++ b/arch/x86/include/asm/cmpxchg_386.h
+@@ -0,0 +1,57 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _ASM_X86_CMPXCHG_386_H
++#define _ASM_X86_CMPXCHG_386_H
++
++/*
++ * The 386 has XCHG, but neither CMPXCHG nor XADD. On this UP-only
++ * target, masking interrupts makes the load/modify/store indivisible
++ * with respect to IRQs and task preemption. NMI-safe cmpxchg is disabled.
++ * This header is included early in the atomic API, before linux/irqflags.h.
++ */
++static __always_inline unsigned long i386_lock_irq(void)
++{
++	unsigned long flags;
++
++	asm volatile("pushfl; popl %0; cli" : "=r" (flags) : : "memory");
++	return flags;
++}
++
++static __always_inline void i386_unlock_irq(unsigned long flags)
++{
++	asm volatile("pushl %0; popfl" : : "g" (flags) : "memory", "cc");
++}
++
++#define i386_cmpxchg(ptr, old, new)					\
++({									\
++	__auto_type cmp_ptr = (ptr);					\
++	typeof(*cmp_ptr) cmp_old = (old), cmp_new = (new);		\
++	unsigned long cmp_flags = i386_lock_irq();				\
++	typeof(*cmp_ptr) cmp_value = *cmp_ptr;				\
++	if (cmp_value == cmp_old)					\
++		*cmp_ptr = cmp_new;					\
++	i386_unlock_irq(cmp_flags);					\
++	cmp_value;							\
++})
++
++#define i386_try_cmpxchg(ptr, oldp, new)					\
++({									\
++	__auto_type expected_ptr = (oldp);				\
++	typeof(*expected_ptr) expected = *expected_ptr;			\
++	typeof(expected) observed = i386_cmpxchg((ptr), expected, new);	\
++	if (observed != expected)					\
++		*expected_ptr = observed;				\
++	observed == expected;						\
++})
++
++#define i386_xadd(ptr, inc)						\
++({									\
++	__auto_type add_ptr = (ptr);					\
++	typeof(*add_ptr) increment = (inc);				\
++	unsigned long add_flags = i386_lock_irq();				\
++	typeof(*add_ptr) previous = *add_ptr;				\
++	*add_ptr = previous + increment;					\
++	i386_unlock_irq(add_flags);					\
++	previous;							\
++})
++
++#endif
+diff --git a/arch/x86/include/asm/futex.h b/arch/x86/include/asm/futex.h
+index fe5d9a1..0578dcc 100644
+--- a/arch/x86/include/asm/futex.h
++++ b/arch/x86/include/asm/futex.h
+@@ -2,7 +2,9 @@
+ #ifndef _ASM_X86_FUTEX_H
+ #define _ASM_X86_FUTEX_H
+ 
+-#ifdef __KERNEL__
++#if defined(CONFIG_M386)
++#include <asm-generic/futex.h>
++#elif defined(__KERNEL__)
+ 
+ #include <linux/futex.h>
+ #include <linux/uaccess.h>
+diff --git a/arch/x86/include/asm/local.h b/arch/x86/include/asm/local.h
+index 4957018..d01fecb 100644
+--- a/arch/x86/include/asm/local.h
++++ b/arch/x86/include/asm/local.h
+@@ -105,11 +105,15 @@ static inline bool local_add_negative(long i, local_t *l)
+  */
+ static inline long local_add_return(long i, local_t *l)
+ {
++	#ifdef CONFIG_M386
++	return i + xadd(&l->a.counter, i);
++#else
+ 	long __i = i;
+ 	asm volatile(_ASM_XADD "%0, %1"
+ 		     : "+r" (i), "+m" (l->a.counter)
+ 		     : : "memory");
+ 	return i + __i;
++#endif
+ }
+ 
+ static inline long local_sub_return(long i, local_t *l)
+diff --git a/arch/x86/include/asm/percpu.h b/arch/x86/include/asm/percpu.h
+index cef9a4c..72236e7 100644
+--- a/arch/x86/include/asm/percpu.h
++++ b/arch/x86/include/asm/percpu.h
+@@ -487,6 +487,7 @@ do {									\
+ #define this_cpu_or_1(pcp, val)				percpu_binary_op(1, volatile, "or", (pcp), val)
+ #define this_cpu_or_2(pcp, val)				percpu_binary_op(2, volatile, "or", (pcp), val)
+ #define this_cpu_or_4(pcp, val)				percpu_binary_op(4, volatile, "or", (pcp), val)
++#ifndef CONFIG_M386 /* Otherwise use the generic UP operations. */
+ #define this_cpu_xchg_1(pcp, nval)			this_percpu_xchg_op(pcp, nval)
+ #define this_cpu_xchg_2(pcp, nval)			this_percpu_xchg_op(pcp, nval)
+ #define this_cpu_xchg_4(pcp, nval)			this_percpu_xchg_op(pcp, nval)
+@@ -511,6 +512,8 @@ do {									\
+ #define this_cpu_try_cmpxchg_2(pcp, ovalp, nval)	percpu_try_cmpxchg_op(2, volatile, pcp, ovalp, nval)
+ #define this_cpu_try_cmpxchg_4(pcp, ovalp, nval)	percpu_try_cmpxchg_op(4, volatile, pcp, ovalp, nval)
+ 
++#endif
++
+ /*
+  * Per-CPU atomic 64-bit operations are only available under 64-bit kernels.
+  * 32-bit kernels must fall back to generic operations.
+diff --git a/arch/x86/include/asm/special_insns.h b/arch/x86/include/asm/special_insns.h
+index 46aa2c9..9c63603 100644
+--- a/arch/x86/include/asm/special_insns.h
++++ b/arch/x86/include/asm/special_insns.h
+@@ -110,6 +110,12 @@ static inline void wrpkru(u32 pkru)
+  */
+ static __always_inline void wbinvd(void)
+ {
++#ifdef CONFIG_M386
++	extern bool i386_has_wbinvd(void);
++
++	if (!i386_has_wbinvd())
++		return;
++#endif
+ 	asm volatile("wbinvd" : : : "memory");
+ }
+ 
+@@ -130,7 +136,11 @@ static __always_inline void wbnoinvd(void)
+ 	 * needs to be avoided for any reason.  For all supported usage in the
+ 	 * kernel, WBINVD is functionally a superset of WBNOINVD.
+ 	 */
++#ifdef CONFIG_M386
++	wbinvd();
++#else
+ 	alternative("wbinvd", ASM_WBNOINVD, X86_FEATURE_WBNOINVD);
++#endif
+ }
+ 
+ static inline unsigned long __read_cr4(void)
+diff --git a/arch/x86/include/asm/tlb.h b/arch/x86/include/asm/tlb.h
+index eba925c..3bcfb15 100644
+--- a/arch/x86/include/asm/tlb.h
++++ b/arch/x86/include/asm/tlb.h
+@@ -25,6 +25,12 @@ static inline void tlb_flush(struct mmu_gather *tlb)
+ 
+ static inline void invlpg(unsigned long addr)
+ {
++#ifdef CONFIG_M386
++	if (boot_cpu_data.x86 <= 3) {
++		native_write_cr3(__native_read_cr3());
++		return;
++	}
++#endif
+ 	asm volatile("invlpg (%0)" ::"r" (addr) : "memory");
+ }
+ 
+diff --git a/arch/x86/include/uapi/asm/swab.h b/arch/x86/include/uapi/asm/swab.h
+index cd3fd8d..103fcd4 100644
+--- a/arch/x86/include/uapi/asm/swab.h
++++ b/arch/x86/include/uapi/asm/swab.h
+@@ -5,6 +5,7 @@
+ #include <linux/types.h>
+ #include <linux/compiler.h>
+ 
++#if !defined(__i386__) || defined(__i486__) || defined(__i586__) || defined(__i686__)
+ static inline __attribute_const__ __u32 __arch_swab32(__u32 val)
+ {
+ 	asm("bswapl %0" : "=r" (val) : "0" (val));
+@@ -33,5 +34,6 @@ static inline __attribute_const__ __u64 __arch_swab64(__u64 val)
+ #endif
+ }
+ #define __arch_swab64 __arch_swab64
++#endif /* Compiler target has BSWAP. */
+ 
+ #endif /* _ASM_X86_SWAB_H */
+diff --git a/arch/x86/kernel/cpu/common.c b/arch/x86/kernel/cpu/common.c
+index dfb01d7..8594c44 100644
+--- a/arch/x86/kernel/cpu/common.c
++++ b/arch/x86/kernel/cpu/common.c
+@@ -2693,3 +2693,12 @@ static int __init tlbi_setup(char *str)
+ 	return 1;
+ }
+ __setup("tlbi=", tlbi_setup);
++
++#ifdef CONFIG_M386
++/* Original 386 processors have no internal cache or WBINVD instruction. */
++bool i386_has_wbinvd(void);
++bool i386_has_wbinvd(void)
++{
++	return boot_cpu_data.x86 > 3;
++}
++#endif

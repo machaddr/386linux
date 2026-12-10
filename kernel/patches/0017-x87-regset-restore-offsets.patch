@@ -1,0 +1,39 @@
+Subject: [PATCH] x86/math-emu: restore x87 regsets at absolute ABI offsets
+
+user_regset_copyin advances pos across the environment header. Subsequent
+register copies must use absolute positions, including when the physical
+register array wraps at TOP. Starting at zero skips or corrupts live
+registers during sigreturn and ptrace. Stop before updating tags on faults.
+
+diff --git a/arch/x86/math-emu/fpu_entry.c b/arch/x86/math-emu/fpu_entry.c
+index e07d129..eca689b 100644
+--- a/arch/x86/math-emu/fpu_entry.c
++++ b/arch/x86/math-emu/fpu_entry.c
+@@ -667,6 +667,7 @@ int fpregs_soft_set(struct task_struct *target,
+ 	void *space = s387->st_space;
+ 	int ret;
+ 	int offset, other, i, tags, regnr, tag, newtop;
++	const unsigned int start = offsetof(struct swregs_state, st_space);
+ 
+ 	RE_ENTRANT_CHECK_OFF;
+ 	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, s387, 0,
+@@ -682,14 +683,16 @@ int fpregs_soft_set(struct task_struct *target,
+ 
+ 	RE_ENTRANT_CHECK_OFF;
+ 
+-	/* Copy all registers in stack order. */
++	/* Regset positions include the environment header, also after rotation. */
+ 	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf,
+-				 space + offset, 0, other);
++				 space + offset, start, start + other);
+ 	if (!ret && offset)
+ 		ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf,
+-					 space, 0, offset);
++					 space, start + other, start + 80);
+ 
+ 	RE_ENTRANT_CHECK_ON;
++	if (ret)
++		return ret;
+ 
+ 	/* The tags may need to be corrected now. */
+ 	tags = S387->twd;

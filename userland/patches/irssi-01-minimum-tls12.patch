@@ -1,0 +1,14 @@
+--- src/core/network-openssl.c
++++ src/core/network-openssl.c
+@@ -468,6 +468,11 @@
+ 	ctx = SSL_CTX_new(SSLv23_client_method());
+ 	if (ctx == NULL) {
+ 		g_error("Could not allocate memory for SSL context");
++		return NULL;
++	}
++	if (!SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION)) {
++		g_warning("Could not require TLS 1.2");
++		SSL_CTX_free(ctx);
+ 		return NULL;
+ 	}
+ 	SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);

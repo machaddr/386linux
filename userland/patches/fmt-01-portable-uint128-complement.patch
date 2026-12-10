@@ -1,0 +1,17 @@
+Complete the portable uint128 operations used by long-double hex formatting.
+
+32-bit x86 GCC has no native __int128. fmt's fallback type needs unary bitwise
+complement for the rounded significand mask, just like its native counterpart.
+
+--- include/fmt/format.h
++++ include/fmt/format.h
+@@ -318,6 +318,9 @@
+   friend constexpr auto operator>(const uint128& lhs, const uint128& rhs)
+       -> bool {
+     return lhs.hi_ != rhs.hi_ ? lhs.hi_ > rhs.hi_ : lhs.lo_ > rhs.lo_;
++  }
++  friend constexpr auto operator~(const uint128& value) -> uint128 {
++    return {~value.hi_, ~value.lo_};
+   }
+   friend constexpr auto operator|(const uint128& lhs, const uint128& rhs)
+       -> uint128 {

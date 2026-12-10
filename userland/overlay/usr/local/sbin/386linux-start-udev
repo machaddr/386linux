@@ -1,0 +1,16 @@
+#!/bin/sh
+# Limit simultaneous coldplug workers on machines with at most 16 MiB of RAM.
+daemon=$1
+meminfo=${2:-/proc/meminfo}
+set -- --daemon --resolve-names=late
+while read -r key value unit; do
+    [ "$key" = MemTotal: ] || continue
+    case $value in
+        ''|*[!0-9]*) break ;;
+    esac
+    if [ "$unit" = kB ] && [ "$value" -le 16384 ]; then
+        set -- "$@" --children-max=1
+    fi
+    break
+done <"$meminfo"
+exec "$daemon" "$@"

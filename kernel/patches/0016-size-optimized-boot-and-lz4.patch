@@ -1,0 +1,50 @@
+Subject: [PATCH] x86/boot, vDSO, lib/lz4: honor the kernel size policy
+
+The decompressor replaces KBUILD_CFLAGS; the vDSO and LZ4 override -Os.
+Honor CONFIG_CC_OPTIMIZE_FOR_SIZE throughout, retaining upstream performance
+defaults for other configurations.
+
+diff --git a/arch/x86/boot/compressed/Makefile b/arch/x86/boot/compressed/Makefile
+--- a/arch/x86/boot/compressed/Makefile
++++ b/arch/x86/boot/compressed/Makefile
+@@ -24,7 +24,11 @@ targets := vmlinux vmlinux.bin vmlinux.bin.gz vmlinux.bin.bz2 vmlinux.bin.lzma
+ # case of cross compiling, as it has the '--target=' flag, which is needed to
+ # avoid errors with '-march=i386', and future flags may depend on the target to
+ # be valid.
++ifeq ($(CONFIG_CC_OPTIMIZE_FOR_SIZE),y)
++KBUILD_CFLAGS := -m$(BITS) -Os $(CLANG_FLAGS)
++else
+ KBUILD_CFLAGS := -m$(BITS) -O2 $(CLANG_FLAGS)
++endif
+ KBUILD_CFLAGS += $(CC_FLAGS_DIALECT)
+ KBUILD_CFLAGS += -fno-strict-aliasing -fPIE
+ KBUILD_CFLAGS += -fno-jump-tables
+diff --git a/arch/x86/entry/vdso/common/Makefile.include b/arch/x86/entry/vdso/common/Makefile.include
+--- a/arch/x86/entry/vdso/common/Makefile.include
++++ b/arch/x86/entry/vdso/common/Makefile.include
+@@ -38,6 +38,11 @@ flags-y += -DDISABLE_BRANCH_PROFILING
+ flags-y += -DBUILD_VDSO
+ flags-y += -I$(src)/.. -I$(srctree)
+-flags-y += -O2 -fpic
++ifeq ($(CONFIG_CC_OPTIMIZE_FOR_SIZE),y)
++flags-y += -Os
++else
++flags-y += -O2
++endif
++flags-y += -fpic
+ flags-y += -fno-stack-protector
+ flags-y += -fno-omit-frame-pointer
+ flags-y += -foptimize-sibling-calls
+diff --git a/lib/lz4/Makefile b/lib/lz4/Makefile
+--- a/lib/lz4/Makefile
++++ b/lib/lz4/Makefile
+@@ -1,5 +1,9 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++ifeq ($(CONFIG_CC_OPTIMIZE_FOR_SIZE),y)
++ccflags-y += -Os
++else
+ ccflags-y += -O3
++endif
+ 
+ obj-$(CONFIG_LZ4_COMPRESS) += lz4_compress.o
+ obj-$(CONFIG_LZ4HC_COMPRESS) += lz4hc_compress.o

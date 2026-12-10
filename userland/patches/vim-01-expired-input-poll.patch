@@ -1,0 +1,15 @@
+--- src/ui.c
++++ src/ui.c
+@@ -402,6 +402,12 @@ inchar_loop(
+ 		before_blocking();
+ 		continue;
+ 	    }
++
++	    // On a slow CPU the first deadline can expire before wait_func()
++	    // is called. Poll once without blocking. The deliberate indefinite
++	    // wait after CursorHold is selected outside this branch.
++	    if (wait_time < 0)
++		wait_time = 0;
+ 	}
+ 
+ # ifdef FEAT_JOB_CHANNEL

@@ -1,0 +1,32 @@
+Allow the 386Linux compare-and-exchange operation in OpenSSH's sandbox.
+
+The ported glibc uses arch_prctl for 386-safe atomic locks. Permit just the
+published operation number, retaining the existing syscall/argument filter.
+The fallback identifier also permits bootstrapping with upstream UAPI headers.
+
+--- sandbox-seccomp-filter.c
++++ sandbox-seccomp-filter.c
+@@ -59,6 +59,12 @@
+ #include <elf.h>
+ 
+ #include <asm/unistd.h>
++#ifdef __i386__
++#include <asm/prctl.h>
++#ifndef ARCH_386LINUX_CMPXCHG32
++#define ARCH_386LINUX_CMPXCHG32 0x38600001
++#endif
++#endif
+ #ifdef __s390__
+ #include <asm/zcrypt.h>
+ #endif
+@@ -287,6 +293,10 @@
+ #endif
+ 
+ 	/* Syscalls to permit */
++#if defined(__i386__) && defined(__NR_arch_prctl)
++	/* glibc's 386-safe locks use only this arch_prctl operation. */
++	SC_ALLOW_ARG(__NR_arch_prctl, 0, ARCH_386LINUX_CMPXCHG32),
++#endif
+ #ifdef __NR_brk
+ 	SC_ALLOW(__NR_brk),
+ #endif

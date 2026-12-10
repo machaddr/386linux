@@ -1,0 +1,29 @@
+diff --git a/cpu/flag_ctrl_pro.cc b/cpu/flag_ctrl_pro.cc
+--- a/cpu/flag_ctrl_pro.cc
++++ b/cpu/flag_ctrl_pro.cc
+@@ -69,7 +69,10 @@ BX_CPU_C::writeEFlags(Bit32u flags, Bit32u changeMask)
+   // Build a mask of the non-reserved bits:
+   // ID,VIP,VIF,AC,VM,RF,x,NT,IOPL,OF,DF,IF,TF,SF,ZF,x,AF,x,PF,x,CF
+   Bit32u supportMask = 0x00037fd5;
+-#if BX_CPU_LEVEL >= 4
++#if BX_CPU_LEVEL == 4
++  // Model an early 486. Its AC flag is writable and its ID flag is fixed.
++  supportMask |= EFlagsACMask;
++#elif BX_CPU_LEVEL >= 5
+   if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_486))
+     supportMask |= (EFlagsIDMask | EFlagsACMask); // ID/AC
+ #endif
+diff --git a/cpu/proc_ctrl.cc b/cpu/proc_ctrl.cc
+--- a/cpu/proc_ctrl.cc
++++ b/cpu/proc_ctrl.cc
+@@ -100,7 +100,9 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::PREFETCH(bxInstruction_c *i)
+ 
+ void BX_CPP_AttrRegparmN(1) BX_CPU_C::CPUID(bxInstruction_c *i)
+ {
+-#if BX_CPU_LEVEL >= 4
++#if BX_CPU_LEVEL == 4
++  exception(BX_UD_EXCEPTION, 0);
++#elif BX_CPU_LEVEL >= 5
+ 
+ #if BX_SUPPORT_VMX
+   if (BX_CPU_THIS_PTR in_vmx_guest) {

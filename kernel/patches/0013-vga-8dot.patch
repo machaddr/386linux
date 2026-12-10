@@ -1,0 +1,77 @@
+diff --git a/arch/x86/boot/video-mode.c b/arch/x86/boot/video-mode.c
+index 9ada55d..fb5c223 100644
+--- a/arch/x86/boot/video-mode.c
++++ b/arch/x86/boot/video-mode.c
+@@ -150,7 +150,8 @@ int set_mode(u16 mode)
+ 	/* Very special mode numbers... */
+ 	if (mode == VIDEO_CURRENT_MODE)
+ 		return 0;	/* Nothing to do... */
+-	else if (mode == NORMAL_VGA)
++	else if (mode == NORMAL_VGA ||
++		 (mode == VIDEO_80x25_8DOT && adapter != ADAPTER_VGA))
+ 		mode = VIDEO_80x25;
+ 	else if (mode == EXTENDED_VGA)
+ 		mode = VIDEO_8POINT;
+diff --git a/arch/x86/boot/video-vga.c b/arch/x86/boot/video-vga.c
+index 4816cb9..6c53fbc 100644
+--- a/arch/x86/boot/video-vga.c
++++ b/arch/x86/boot/video-vga.c
+@@ -22,6 +22,7 @@ static struct mode_info vga_modes[] = {
+ 	{ VIDEO_80x30,  80, 30, 0 },
+ 	{ VIDEO_80x34,  80, 34, 0 },
+ 	{ VIDEO_80x60,  80, 60, 0 },
++	{ VIDEO_80x25_8DOT, 80, 25, 0 },
+ };
+ 
+ static struct mode_info ega_modes[] = {
+@@ -58,6 +59,26 @@ static u8 vga_set_basic_mode(void)
+ 	return mode;
+ }
+ 
++/* Keep all 80 columns inside a 640-pixel raster on fixed-width panels. */
++static void vga_set_8dot(void)
++{
++	u8 misc = inb(0x3cc);
++	u8 clock = in_idx(0x3c4, 1);
++
++	/*
++	 * Convert only the standard 28.322 MHz, nine-dot text timing.
++	 * With 25.175 MHz and eight dots per cell the horizontal sync rate
++	 * stays the same. Leave panel-specific clocks and dividers alone.
++	 */
++	if ((misc & 0x0c) != 0x04 || (clock & 0x09))
++		return;
++
++	out_idx(0x01, 0x3c4, 0);	/* Assert sequencer synchronous reset */
++	outb(misc & ~0x04, 0x3c2);
++	out_idx(clock | 0x01, 0x3c4, 1);
++	out_idx(0x03, 0x3c4, 0);	/* Resume display */
++}
++
+ static void vga_set_8font(void)
+ {
+ 	/* Set 8x8 font - 80x43 on EGA, 80x50 on VGA */
+@@ -200,6 +221,9 @@ static int vga_set_mode(struct mode_info *mode)
+ 	switch (mode->mode) {
+ 	case VIDEO_80x25:
+ 		break;
++	case VIDEO_80x25_8DOT:
++		vga_set_8dot();
++		break;
+ 	case VIDEO_8POINT:
+ 		vga_set_8font();
+ 		break;
+diff --git a/arch/x86/boot/video.h b/arch/x86/boot/video.h
+index 04bde0b..4f58789 100644
+--- a/arch/x86/boot/video.h
++++ b/arch/x86/boot/video.h
+@@ -46,7 +46,8 @@
+ #define VIDEO_80x34 0x0f06
+ #define VIDEO_80x60 0x0f07
+ #define VIDEO_GFX_HACK 0x0f08
+-#define VIDEO_LAST_SPECIAL 0x0f09
++#define VIDEO_80x25_8DOT 0x0f09
++#define VIDEO_LAST_SPECIAL 0x0f0a
+ 
+ /* Video modes given by resolution */
+ #define VIDEO_FIRST_RESOLUTION 0x1000

@@ -1,0 +1,36 @@
+--- WWW/Library/Implementation/HTTLS.c
++++ WWW/Library/Implementation/HTTLS.c
+@@ -909,6 +909,8 @@
+     int status;
+ 
+     handle = HTGetSSLHandle();
++    if (handle == NULL)
++	return NULL;
+     SSL_set_fd(handle, fd);
+     host = get_host(url);
+     configure_handle(handle, host, min_version, max_version);
+@@ -922,8 +924,10 @@
+ 	goto error;
+     }
+ 
++    FREE(host);
+     return handle;
+   error:
++    FREE(host);
+     SSL_free(handle);
+     return NULL;
+ }
+--- WWW/Library/Implementation/HTTP.c
++++ WWW/Library/Implementation/HTTP.c
+@@ -607,8 +607,9 @@
+ 					   HTTLS_ANY_VERSION, max_version);
+ 
+ 	if (handle == NULL) {
+-	    if (did_connect)
+-		HTTP_NETCLOSE(s, handle);
++	    /* A rejected direct TLS connection also owns a socket. */
++	    HTTP_NETCLOSE(s, handle);
++	    s = -1;
+ 	    if (try_tls) {
+ 		_HTProgress(gettext("Retrying connection without TLS."));
+ 		try_tls = FALSE;

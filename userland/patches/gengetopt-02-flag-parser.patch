@@ -1,0 +1,25 @@
+--- src/gm.cc
++++ src/gm.cc
+@@ -260,16 +260,6 @@
+   struct gengetopt_option * opt;
+-  gen_strdup = (unnamed_options != 0 || conf_parser || string_parser);
+-
+-  if (! gen_strdup)
+-    {
+-      foropt
+-        if (opt->type != ARG_FLAG && opt->type != ARG_NO) {
+-          gen_strdup = true;
+-          break;
+-        }
+-    }
+-
+-  set_do_generate_strdup(gen_strdup);
++  // update_arg references this helper even for parsers with only flags.
++  set_do_generate_strdup(true);
+   set_check_possible_values(has_values());
+   set_multiple_token_functions(has_multiple_options_with_type());
+   set_multiple_options_with_default(has_multiple_options_with_default());
+--- src/gm.h
++++ src/gm.h
+@@ -61 +60,0 @@
+-  bool gen_strdup;

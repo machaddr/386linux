@@ -1,0 +1,35 @@
+diff --git a/sysdeps/i386/isa.h b/sysdeps/i386/isa.h
+index 85c54ee..e025002 100644
+--- a/sysdeps/i386/isa.h
++++ b/sysdeps/i386/isa.h
+@@ -1,4 +1,4 @@
+-/* x86 ISA info.  i486 version.
++/* x86 ISA info.  32-bit baseline version.
+    Copyright (C) 2018-2026 Free Software Foundation, Inc.
+    This file is part of the GNU C Library.
+ 
+@@ -19,6 +19,10 @@
+ #ifndef _ISA_H
+ #define _ISA_H
+ 
+-#define MINIMUM_ISA 486
++#ifdef __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4
++# define MINIMUM_ISA 486
++#else
++# define MINIMUM_ISA 386
++#endif
+ 
+ #endif
+diff --git a/sysdeps/x86/include/cpu-features.h b/sysdeps/x86/include/cpu-features.h
+index 8b35fc8..d70f6c9 100644
+--- a/sysdeps/x86/include/cpu-features.h
++++ b/sysdeps/x86/include/cpu-features.h
+@@ -1012,7 +1012,7 @@ extern void _dl_cet_setup_features (unsigned int)
+ # define HAS_CPUID 1
+ # define HAS_I586 1
+ # define HAS_I686 HAS_ARCH_FEATURE (I686)
+-#elif defined __i486__
++#elif defined __i486__ || !defined __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4
+ # define HAS_CPUID 0
+ # define HAS_I586 HAS_ARCH_FEATURE (I586)
+ # define HAS_I686 HAS_ARCH_FEATURE (I686)

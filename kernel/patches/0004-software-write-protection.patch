@@ -1,0 +1,264 @@
+diff --git a/arch/x86/include/asm/checksum_32.h b/arch/x86/include/asm/checksum_32.h
+index 17da953..d5e5f6a 100644
+--- a/arch/x86/include/asm/checksum_32.h
++++ b/arch/x86/include/asm/checksum_32.h
+@@ -174,6 +174,10 @@ static inline __wsum csum_and_copy_to_user(const void *src,
+ {
+ 	__wsum ret;
+ 
++	if (IS_ENABLED(CONFIG_M386)) {
++		ret = csum_partial(src, len, ~0U);
++		return copy_to_user(dst, src, len) ? 0 : ret;
++	}
+ 	might_sleep();
+ 	if (!user_access_begin(dst, len))
+ 		return 0;
+diff --git a/arch/x86/include/asm/uaccess.h b/arch/x86/include/asm/uaccess.h
+index 3a0dd3c..f35d32f 100644
+--- a/arch/x86/include/asm/uaccess.h
++++ b/arch/x86/include/asm/uaccess.h
+@@ -167,6 +167,20 @@ extern void __put_user_nocheck_8(void);
+  * involved in the ptr expression (possibly implicitly generated due
+  * to KASAN) from clobbering %ax.
+  */
++#ifdef CONFIG_M386
++/* Evaluate both arguments once, including pointer-valued user data. */
++#define do_put_user_call(fn, x, ptr)					\
++({									\
++	__typeof__(*(ptr)) __value = (x);				\
++	__typeof__(ptr) __dest = (ptr);				\
++	int __error;							\
++	__chk_user_ptr(__dest);						\
++	__error = i386_write_user(__dest, (const void *)&__value,	\
++				  sizeof(__value)) ? -EFAULT : 0;	\
++	instrument_put_user(__value, __dest, sizeof(__value));		\
++	__error;							\
++})
++#else
+ #define do_put_user_call(fn,x,ptr)					\
+ ({									\
+ 	int __ret_pu;							\
+@@ -188,6 +202,8 @@ extern void __put_user_nocheck_8(void);
+ 	__builtin_expect(__ret_pu, 0);					\
+ })
+ 
++#endif
++
+ /**
+  * put_user - Write a simple value into user space.
+  * @x:   Value to copy to user space.
+@@ -528,8 +544,13 @@ static __must_check __always_inline bool user_access_begin(const void __user *pt
+ #define user_access_save()	smap_save()
+ #define user_access_restore(x)	smap_restore(x)
+ 
++#ifdef CONFIG_M386
++#define arch_unsafe_put_user(x, ptr, label)			\
++	do { if (__put_user((x), (ptr))) goto label; } while (0)
++#else
+ #define arch_unsafe_put_user(x, ptr, label)	\
+ 	__put_user_size((__typeof__(*(ptr)))(x), (ptr), sizeof(*(ptr)), label)
++#endif
+ 
+ #ifdef CONFIG_CC_HAS_ASM_GOTO_OUTPUT
+ #define arch_unsafe_get_user(x, ptr, err_label)					\
+diff --git a/arch/x86/include/asm/uaccess_32.h b/arch/x86/include/asm/uaccess_32.h
+index fff19e7..84f14c6 100644
+--- a/arch/x86/include/asm/uaccess_32.h
++++ b/arch/x86/include/asm/uaccess_32.h
+@@ -14,10 +14,19 @@ unsigned long __must_check __copy_user_ll
+ unsigned long __must_check __copy_from_user_ll_nocache_nozero
+ 		(void *to, const void __user *from, unsigned long n);
+ 
++#ifdef CONFIG_M386
++unsigned long __must_check i386_write_user(void __user *to, const void *from,
++					   unsigned long len);
++#endif
++
+ static __always_inline unsigned long __must_check
+ raw_copy_to_user(void __user *to, const void *from, unsigned long n)
+ {
++#ifdef CONFIG_M386
++	return i386_write_user(to, from, n);
++#else
+ 	return __copy_user_ll((__force void *)to, from, n);
++#endif
+ }
+ 
+ static __always_inline unsigned long
+diff --git a/arch/x86/kernel/cpu/common.c b/arch/x86/kernel/cpu/common.c
+index c735282..3553782 100644
+--- a/arch/x86/kernel/cpu/common.c
++++ b/arch/x86/kernel/cpu/common.c
+@@ -460,7 +460,8 @@ void native_write_cr0(unsigned long val)
+ set_register:
+ 	asm volatile("mov %0,%%cr0": "+r" (val) : : "memory");
+ 
+-	if (static_branch_likely(&cr_pinning)) {
++	if (static_branch_likely(&cr_pinning) &&
++	    (!IS_ENABLED(CONFIG_M386) || boot_cpu_data.x86 >= 4)) {
+ 		if (unlikely((val & X86_CR0_WP) != X86_CR0_WP)) {
+ 			bits_missing = X86_CR0_WP;
+ 			val |= bits_missing;
+diff --git a/arch/x86/kernel/fpu/signal.c b/arch/x86/kernel/fpu/signal.c
+index 33e1284..fe62fcd 100644
+--- a/arch/x86/kernel/fpu/signal.c
++++ b/arch/x86/kernel/fpu/signal.c
+@@ -198,6 +198,23 @@ bool copy_fpstate_to_sigframe(void __user *buf, void __user *buf_fx, int size, u
+ 	if (!access_ok(buf, size))
+ 		return false;
+ 
++#ifdef CONFIG_M386
++	/* FNSAVE writes 108 bytes and resets the x87. Save it exactly once
++	 * before resolving any user fault, including COW during signal setup.
++	 */
++	if (!use_fxsr() && !use_xsave()) {
++		struct fregs_state fp = {};
++
++		fpregs_lock();
++		if (test_thread_flag(TIF_NEED_FPU_LOAD))
++			fpregs_restore_userregs();
++		asm volatile("fnsave %0; fwait" : "+m" (fp));
++		fpregs_unlock();
++		fp.status = fp.swd;
++		return !copy_to_user(buf, &fp, sizeof(fp));
++	}
++#endif
++
+ 	if (use_xsave()) {
+ 		struct xregs_state __user *xbuf = buf_fx;
+ 
+diff --git a/arch/x86/lib/usercopy_32.c b/arch/x86/lib/usercopy_32.c
+index b4c1349..e9ff2cd 100644
+--- a/arch/x86/lib/usercopy_32.c
++++ b/arch/x86/lib/usercopy_32.c
+@@ -10,6 +10,91 @@
+ #include <linux/uaccess.h>
+ #include <asm/asm.h>
+ 
++#ifdef CONFIG_M386
++#include <linux/mm.h>
++#include <linux/pgtable.h>
++
++/*
++ * A 386 ignores read-only PTEs during supervisor writes. On this UP port
++ * disabling interrupts keeps the mapping unchanged from check through store.
++ * Use the real user mapping so hardware updates the accessed and dirty bits,
++ * including for writable device mappings which have no struct page.
++ */
++static bool i386_user_writable(struct mm_struct *mm, unsigned long addr)
++{
++	pgd_t *pgd = pgd_offset(mm, addr);
++	p4d_t *p4d;
++	pud_t *pud;
++	pmd_t *pmd;
++	pte_t *pte;
++	bool writable;
++
++	BUILD_BUG_ON(IS_ENABLED(CONFIG_SMP));
++	if (!pgd_present(*pgd))
++		return false;
++	p4d = p4d_offset(pgd, addr);
++	if (!p4d_present(*p4d))
++		return false;
++	pud = pud_offset(p4d, addr);
++	if (!pud_present(*pud))
++		return false;
++	pmd = pmd_offset(pud, addr);
++	if (!pmd_access_permitted(*pmd, true))
++		return false;
++	if (pmd_leaf(*pmd))
++		return true;
++	pte = pte_offset_map(pmd, addr);
++	if (!pte)
++		return false;
++	writable = pte_access_permitted(ptep_get(pte), true);
++	pte_unmap(pte);
++	return writable;
++}
++
++/* A NULL kernel source denotes clear_user(). Return the unwritten suffix. */
++unsigned long i386_write_user(void __user *to, const void *from, unsigned long len)
++{
++	struct mm_struct *mm = current->mm;
++	unsigned long addr = (unsigned long)to;
++
++	if (!mm || !access_ok(to, len))
++		return len;
++
++	while (len) {
++		unsigned long count = min(len, PAGE_SIZE - offset_in_page(addr));
++		unsigned long irqflags;
++		bool unlocked = false;
++		int ret;
++
++		local_irq_save(irqflags);
++		if (i386_user_writable(mm, addr)) {
++			if (from) {
++				memcpy((void *)addr, from, count);
++				from += count;
++			} else {
++				memset((void *)addr, 0, count);
++			}
++			local_irq_restore(irqflags);
++			addr += count;
++			len -= count;
++			continue;
++		}
++		local_irq_restore(irqflags);
++
++		if (faulthandler_disabled() || irqs_disabled())
++			break;
++		mmap_read_lock(mm);
++		ret = fixup_user_fault(mm, addr, FAULT_FLAG_WRITE, &unlocked);
++		mmap_read_unlock(mm);
++		if (ret)
++			break;
++		/* Another task may have remapped the page while we slept. */
++	}
++	return len;
++}
++EXPORT_SYMBOL(i386_write_user);
++#endif
++
+ #ifdef CONFIG_X86_INTEL_USERCOPY
+ /*
+  * Alignment at which movsl is preferred for bulk memory copies.
+@@ -63,7 +148,7 @@ clear_user(void __user *to, unsigned long n)
+ {
+ 	might_fault();
+ 	if (access_ok(to, n))
+-		__do_clear_user(to, n);
++		return __clear_user(to, n);
+ 	return n;
+ }
+ EXPORT_SYMBOL(clear_user);
+@@ -82,8 +167,12 @@ EXPORT_SYMBOL(clear_user);
+ unsigned long
+ __clear_user(void __user *to, unsigned long n)
+ {
++#ifdef CONFIG_M386
++	return i386_write_user(to, NULL, n);
++#else
+ 	__do_clear_user(to, n);
+ 	return n;
++#endif
+ }
+ EXPORT_SYMBOL(__clear_user);
+ 
+diff --git a/arch/x86/mm/init_32.c b/arch/x86/mm/init_32.c
+index 0908c44..bfc7ebe 100644
+--- a/arch/x86/mm/init_32.c
++++ b/arch/x86/mm/init_32.c
+@@ -677,7 +677,11 @@ static void __init test_wp_bit(void)
+ 	}
+ 
+ 	printk(KERN_CONT "No.\n");
+-	panic("Linux doesn't support CPUs with broken WP.");
++	clear_fixmap(FIX_WP_TEST);
++	if (IS_ENABLED(CONFIG_M386))
++		pr_info("Using software checks for writes to userspace.\n");
++	else
++		panic("Linux doesn't support CPUs with broken WP.");
+ }
+ 
+ void __init arch_mm_preinit(void)

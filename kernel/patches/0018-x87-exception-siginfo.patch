@@ -1,0 +1,58 @@
+Subject: [PATCH] x86/math-emu: deliver architectural floating-point siginfo
+
+Use the current FPU exception decoder and force_sig_fault so software x87
+faults report FPE_FLTDIV and the faulting address, like hardware faults.
+Route deferred exceptions through the same abort path instead of send_sig.
+Decode the software register layout explicitly, also when no387 disables
+the FPU on a CPU which still advertises FXSR.
+
+diff --git a/arch/x86/kernel/fpu/core.c b/arch/x86/kernel/fpu/core.c
+index c411c5e..677746b 100644
+--- a/arch/x86/kernel/fpu/core.c
++++ b/arch/x86/kernel/fpu/core.c
+@@ -962,7 +962,11 @@ int fpu__exception_code(struct fpu *fpu, int trap_nr)
+ 		 * and it will suffer the consequences since we won't be able to
+ 		 * fully reproduce the context of the exception.
+ 		 */
+-		if (boot_cpu_has(X86_FEATURE_FXSR)) {
++		if (IS_ENABLED(CONFIG_MATH_EMULATION) &&
++		    !cpu_feature_enabled(X86_FEATURE_FPU)) {
++			cwd = (unsigned short)fpu->fpstate->regs.soft.cwd;
++			swd = (unsigned short)fpu->fpstate->regs.soft.swd;
++		} else if (boot_cpu_has(X86_FEATURE_FXSR)) {
+ 			cwd = fpu->fpstate->regs.fxsave.cwd;
+ 			swd = fpu->fpstate->regs.fxsave.swd;
+ 		} else {
+diff --git a/arch/x86/math-emu/fpu_entry.c b/arch/x86/math-emu/fpu_entry.c
+index eca689b..951fb3a 100644
+--- a/arch/x86/math-emu/fpu_entry.c
++++ b/arch/x86/math-emu/fpu_entry.c
+@@ -226,13 +226,7 @@ static void emulate_instructions(struct math_emu_info *info)
+ 			 */
+ 		      do_the_FPU_interrupt:
+ 
+-			FPU_EIP = FPU_ORIG_EIP;	/* Point to current FPU instruction. */
+-
+-			RE_ENTRANT_CHECK_OFF;
+-			current->thread.trap_nr = X86_TRAP_MF;
+-			current->thread.error_code = 0;
+-			send_sig(SIGFPE, current, 1);
+-			return;
++			math_abort(FPU_info, SIGFPE);
+ 		}
+ 	}
+ 
+@@ -649,7 +643,12 @@ noinline __noreturn void math_abort(struct math_emu_info *info, unsigned int sig
+ 	FPU_EIP = FPU_ORIG_EIP;
+ 	current->thread.trap_nr = X86_TRAP_MF;
+ 	current->thread.error_code = 0;
+-	force_sig(signal);
++	if (signal == SIGFPE)
++		force_sig_fault(SIGFPE,
++				fpu__exception_code(x86_task_fpu(current), X86_TRAP_MF),
++				(void __user *)FPU_ORIG_EIP);
++	else
++		force_sig(signal);
+ 	RE_ENTRANT_CHECK_OFF;
+ 	__builtin_longjmp(info->abort_context, 1);
+ }

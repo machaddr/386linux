@@ -1,0 +1,31 @@
+386Linux supplies 32-bit compare-and-exchange through arch_prctl on every
+supported CPU. glibc needs this operation for locks after dhcpcd enters its
+seccomp sandbox. Match the operation number as well as the syscall number.
+The bootstrap SDK can use upstream UAPI headers predating the local ABI.
+
+--- src/privsep-linux.c
++++ src/privsep-linux.c
+@@ -48,6 +48,13 @@
+ #include "if.h"
+ #include "logerr.h"
+ #include "privsep.h"
++
++#ifdef __i386__
++#include <asm/prctl.h>
++#ifndef ARCH_386LINUX_CMPXCHG32
++#define ARCH_386LINUX_CMPXCHG32 0x38600001
++#endif
++#endif
+ 
+ /*
+  * Set this to debug SECCOMP.
+@@ -286,6 +293,9 @@
+ #ifdef __NR_accept
+ 	SECCOMP_ALLOW(__NR_accept),
+ #endif
++#if defined(__i386__) && defined(__NR_arch_prctl)
++	SECCOMP_ALLOW_ARG(__NR_arch_prctl, 0, ARCH_386LINUX_CMPXCHG32),
++#endif
+ #ifdef __NR_brk
+ 	SECCOMP_ALLOW(__NR_brk),
+ #endif

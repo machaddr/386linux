@@ -1,0 +1,172 @@
+diff --git a/Makerules b/Makerules
+index 6bef57e..737329d 100644
+--- a/Makerules
++++ b/Makerules
+@@ -593,9 +593,9 @@ build-module-helper-objlist = \
+ 				$(elf-objpfx)sofini.os $(+nolink-deps) \
+ 				$(link-libc-deps),$^))
+ 
+-build-module-objlist = $(build-module-helper-objlist) $(LDLIBS-$(@F:%.so=%).so)
++build-module-objlist = $(build-module-helper-objlist) $(LDLIBS-$(@F:%.so=%).so) $(gnulib-arch)
+ build-shlib-objlist = $(build-module-helper-objlist) \
+-		      $(LDLIBS-$(@F:lib%.so=%).so) \
++		      $(LDLIBS-$(@F:lib%.so=%).so) $(gnulib-arch) \
+ 		      $(filter $(elf-objpfx)sofini.os,$^)
+ 
+ # Don't try to use -lc when making libc.so itself.
+diff --git a/include/atomic.h b/include/atomic.h
+index 0a407eb..ed840b3 100644
+--- a/include/atomic.h
++++ b/include/atomic.h
+@@ -116,10 +116,16 @@
+ /* Check atomic operations are lock free.  Since this doesn't work correctly
+    on all targets (eg. if uint64_t is 4-byte aligned), use__HAVE_64B_ATOMICS
+    for 64-bit types.  */
++#if defined __i386__ && !defined __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4
++/* The UP kernel serializes these operands, including MAP_SHARED atomics. */
++# define __atomic_check_size(mem) \
++  _Static_assert (sizeof (*(mem)) <= 4, "unsupported i386 atomic operand")
++#else
+ #define __atomic_check_size(mem) \
+   _Static_assert (__atomic_always_lock_free (sizeof (*(mem)), 0) &&	      \
+ 		  !(sizeof (*(mem)) == 8 && HAVE_64B_ATOMICS == 0),	      \
+ 		  "atomic not lock free!")
++#endif
+ 
+ #define atomic_thread_fence_acquire() __atomic_thread_fence (__ATOMIC_ACQUIRE)
+ #define atomic_thread_fence_release() __atomic_thread_fence (__ATOMIC_RELEASE)
+diff --git a/sysdeps/i386/configure b/sysdeps/i386/configure
+index 71c334b..9888c2f 100644
+--- a/sysdeps/i386/configure
++++ b/sysdeps/i386/configure
+@@ -6,54 +6,9 @@ if test $enable_cet != no; then
+   as_fn_error $? "\"CET is only supported on x86_64 or x32\"" "$LINENO" 5
+ fi
+ 
+-# We no longer support i386 since it lacks the atomic instructions
+-# required to implement NPTL threading.
+-if test "$config_machine" = i386; then
+-  as_fn_error $? "
+-*** ERROR: Support for i386 is deprecated.
+-*** Please use host i786, i686, i585 or i486.
+-*** For example: /src/glibc/configure --host=i686-pc-linux-gnu ...\"" "$LINENO" 5
+-fi
+-
+-# The GNU C Library can't be built for i386.  There are several reasons for
+-# this restriction.  The primary reason is that i386 lacks the atomic
+-# operations required to support the current NPTL implementation.  While it is
+-# possible that such atomic operations could be emulated in the kernel to date
+-# no such work has been done to enable this.  Even with NPTL disabled you still
+-# have no atomic.h implementation.  Given the declining use of i386 we disable
+-# support for building with `-march=i386' or `-mcpu=i386.' We don't explicitly
+-# check for i386, instead we make sure the compiler has support for inlining
+-# the builtin __sync_val_compare_and_swap. If it does then we should have no
+-# problem building for i386.
+-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for compiler support of inlined builtin function __sync_val_compare_and_swap" >&5
+-printf %s "checking for compiler support of inlined builtin function __sync_val_compare_and_swap... " >&6; }
+-libc_compiler_builtin_inlined=no
+-cat > conftest.c <<EOF
+-int _start (void) { int a, b, c; __sync_val_compare_and_swap (&a, b, c); return 0; }
+-EOF
+-if ! { ac_try='${CC-cc} $CFLAGS $CPPFLAGS $LDFLAGS $no_ssp
+-		     -O0 -nostdlib -nostartfiles
+-		     -S conftest.c -o - | grep -F "__sync_val_compare_and_swap"
+-		     1>&5'
+-  { { eval echo "\"\$as_me\":${as_lineno-$LINENO}: \"$ac_try\""; } >&5
+-  (eval $ac_try) 2>&5
+-  ac_status=$?
+-  printf "%s\n" "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+-  test $ac_status = 0; }; }
+-then
+-  libc_compiler_builtin_inlined=yes
+-fi
+-rm -f conftest*
+-if test $libc_compiler_builtin_inlined = yes; then
+-  libc_cv_unsupported_i386=no
+-else
+-  as_fn_error $? "
+-*** Building with -march=i386/-mcpu=i386 is not supported.
+-*** Please use host i786, i686, i586, or i486.
+-*** For example: /source/glibc/configure CFLAGS='-O2 -march=i686' ..." "$LINENO" 5
+-fi
+-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $libc_compiler_builtin_inlined" >&5
+-printf "%s\n" "$libc_compiler_builtin_inlined" >&6; }
++# 386Linux supplies the missing compare/exchange primitives through
++# ARCH_386LINUX_CMPXCHG32. The target runtime resolves GCC's libcalls.
++libc_cv_unsupported_i386=no
+ 
+ if test "$static_pie" = yes; then
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for linker static PIE support" >&5
+diff --git a/sysdeps/i386/configure.ac b/sysdeps/i386/configure.ac
+index 4d28501..a0d30e7 100644
+--- a/sysdeps/i386/configure.ac
++++ b/sysdeps/i386/configure.ac
+@@ -6,34 +6,9 @@ if test $enable_cet != no; then
+   AC_MSG_ERROR(["CET is only supported on x86_64 or x32"])
+ fi
+ 
+-# We no longer support i386 since it lacks the atomic instructions
+-# required to implement NPTL threading.
+-if test "$config_machine" = i386; then
+-  AC_MSG_ERROR([
+-*** ERROR: Support for i386 is deprecated.
+-*** Please use host i786, i686, i585 or i486.
+-*** For example: /src/glibc/configure --host=i686-pc-linux-gnu ..."])
+-fi
+-
+-# The GNU C Library can't be built for i386.  There are several reasons for
+-# this restriction.  The primary reason is that i386 lacks the atomic
+-# operations required to support the current NPTL implementation.  While it is
+-# possible that such atomic operations could be emulated in the kernel to date
+-# no such work has been done to enable this.  Even with NPTL disabled you still
+-# have no atomic.h implementation.  Given the declining use of i386 we disable
+-# support for building with `-march=i386' or `-mcpu=i386.' We don't explicitly
+-# check for i386, instead we make sure the compiler has support for inlining
+-# the builtin __sync_val_compare_and_swap. If it does then we should have no
+-# problem building for i386.
+-LIBC_COMPILER_BUILTIN_INLINED(
+-  [__sync_val_compare_and_swap],
+-  [int a, b, c; __sync_val_compare_and_swap (&a, b, c);],
+-  [-O0],
+-  [libc_cv_unsupported_i386=no],
+-  [AC_MSG_ERROR([
+-*** Building with -march=i386/-mcpu=i386 is not supported.
+-*** Please use host i786, i686, i586, or i486.
+-*** For example: /source/glibc/configure CFLAGS='-O2 -march=i686' ...])])
++# 386Linux supplies the missing compare/exchange primitives through
++# ARCH_386LINUX_CMPXCHG32. The target runtime resolves GCC's libcalls.
++libc_cv_unsupported_i386=no
+ 
+ dnl Check if linker can convert "movl main@GOT(%ebx), %eax" to
+ dnl "leal main@GOTOFF(%ebx), %eax" for static PIE.
+diff --git a/sysdeps/i386/nptl/pthread_spin_trylock.S b/sysdeps/i386/nptl/pthread_spin_trylock.S
+index 41d60c8..df2da08 100644
+--- a/sysdeps/i386/nptl/pthread_spin_trylock.S
++++ b/sysdeps/i386/nptl/pthread_spin_trylock.S
+@@ -21,18 +21,14 @@
+ 
+ ENTRY (__pthread_spin_trylock)
+ 	movl	4(%esp), %edx
+-	movl	$1, %eax
+-	xorl	%ecx, %ecx
+-	lock
+-	cmpxchgl %ecx, (%edx)
+-	movl	$EBUSY, %eax
+-#ifdef HAVE_CMOV
+-	cmovel	%ecx, %eax
+-#else
+-	jne	0f
+-	movl	%ecx, %eax
+-0:
+-#endif
++	/* Positive is available. Zero and negative both denote a held lock. */
++	xorl	%eax, %eax
++	xchgl	%eax, (%edx)
++	testl	%eax, %eax
++	jle	1f
++	xorl	%eax, %eax
++	ret
++1:	movl	$EBUSY, %eax
+ 	ret
+ END (__pthread_spin_trylock)
+ versioned_symbol (libc, __pthread_spin_trylock, pthread_spin_trylock,

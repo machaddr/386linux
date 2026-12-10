@@ -1,0 +1,12 @@
+#!/bin/sh
+# Read the sysadmin's module list on boot, or load a supplied list on demand.
+list=${1:-/etc/modules}
+[ -r "$list" ] || exit 0
+set -f
+status=0
+while IFS= read -r entry || [ -n "$entry" ]; do
+    # Split module and optional parameters. Never evaluate file contents.
+    set -- ${entry%%#*}
+    [ "$#" -eq 0 ] || modprobe -- "$@" || status=1
+done <"$list"
+exit "$status"

@@ -1,0 +1,11 @@
+--- src/third_party/blake3/blake3/blake3_impl.h
++++ src/third_party/blake3/blake3/blake3_impl.h
+@@ -43,7 +43,7 @@
+ #define IS_X86_64
+ #endif
+ 
+-#if defined(__i386__) || defined(_M_IX86)
++#if (defined(__i386__) || defined(_M_IX86)) && !defined(BLAKE3_PORTABLE_ONLY)
+ #define IS_X86
+ #define IS_X86_32
+ #endif

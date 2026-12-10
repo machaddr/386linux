@@ -1,0 +1,57 @@
+" 386Linux console defaults. A user's ~/.vimrc is read afterwards.
+set nocompatible
+let g:skip_defaults_vim = 1
+set backspace=indent,eol,start
+set ttimeout ttimeoutlen=100 display=truncate
+set incsearch hidden showcmd
+set tags=./tags;,tags
+colorscheme phosphor386
+filetype plugin indent on
+
+" Configure optional extensions before the development commands load them.
+" Explicit loading of the small start packages also works with 'noloadplugins'.
+let g:ale_linters_explicit = 1
+let g:ale_linters = {'c': ['cc'], 'cpp': ['cc']}
+let g:ale_lint_on_enter = 0
+let g:ale_lint_on_text_changed = 'never'
+let g:ale_lint_on_insert_leave = 0
+let g:ale_lint_on_save = 0
+let g:ale_completion_enabled = 0
+let g:ale_c_cc_executable = 'gcc'
+let g:ale_cpp_cc_executable = 'g++'
+let g:ale_c_cc_options = '-std=c17 -Wall -Wextra -fsyntax-only --param=ggc-min-expand=10 --param=ggc-min-heapsize=1024'
+let g:ale_cpp_cc_options = '-std=c++20 -Wall -Wextra -fsyntax-only --param=ggc-min-expand=10 --param=ggc-min-heapsize=1024'
+let g:mucomplete#enable_auto_at_startup = 0
+let g:mucomplete#chains = {'default': ['path', 'keyn', 'tags', 'omni']}
+let g:tagbar_width = 28
+let g:tagbar_autofocus = 1
+let g:termdebug_config = {'wide': 0}
+let g:netrw_banner = 0
+let g:netrw_liststyle = 3
+let g:netrw_winsize = 28
+let g:netrw_browse_split = 4
+let g:netrw_altv = 1
+let g:netrw_keepdir = 1
+let g:netrw_dirhistmax = 0
+packloadall
+runtime plugin/netrwPlugin.vim
+runtime plugin/development386.vim
+
+function! s:configure_c() abort
+  setlocal cindent shiftwidth=4 softtabstop=4 tabstop=8 expandtab
+  setlocal omnifunc=ccomplete#Complete
+  setlocal matchpairs=(:),{:},[:]
+  setlocal makeprg=make
+  " Vim's default errorformat accepts GCC's file:line:column diagnostics.
+  if !exists('b:current_syntax')
+    let &l:syntax = &l:filetype
+    runtime syntax/cfamily386.vim
+  endif
+endfunction
+
+augroup distro386_development
+  autocmd!
+  autocmd FileType c,cpp call <SID>configure_c()
+  autocmd BufNewFile,BufRead *.c,*.h setfiletype c
+  autocmd BufNewFile,BufRead *.C,*.cc,*.cpp,*.cxx,*.c++,*.hh,*.hpp,*.hxx,*.ipp,*.tpp setfiletype cpp
+augroup END

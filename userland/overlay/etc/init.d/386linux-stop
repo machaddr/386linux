@@ -1,0 +1,15 @@
+#!/bin/sh
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+udevadm control --exit
+killall5 -15
+sleep 1
+killall5 -9
+swapoff -a
+sync
+umount -n /boot
+umount -n /dev/pts
+mount -n -o remount,ro /
+case "$1" in
+    reboot) exec /sbin/reboot -d -f ;;
+    halt)   exec /sbin/halt -d -f ;;
+esac

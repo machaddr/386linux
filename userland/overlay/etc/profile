@@ -1,0 +1,23 @@
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root USER=root LOGNAME=root
+: "${LANG:=C.UTF-8}"
+export LANG
+export PS1='386linux:\w# '
+# Avoid concurrent compiler processes on the single-core target. User and
+# project settings can override these defaults.
+export CMAKE_GENERATOR="${CMAKE_GENERATOR-Ninja}"
+export CMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE-MinSizeRel}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL-1}"
+export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL-1}"
+umask 022
+
+case $- in
+    *i*)
+        if [ -n "${TERM-}" ] && [ "$TERM" != dumb ] && [ -z "${NO_COLOR-}" ]; then
+            # Bright VGA colors stay legible on the black console background.
+            : "${LS_COLORS=di=01;36:ln=01;35:ex=01;32:pi=33:so=35:bd=01;33:cd=01;33:or=01;31:*.gz=01;31:*.xz=01;31:*.zst=01;31:*.bz2=01;31}"
+            export LS_COLORS
+            alias ls='ls --color=auto'
+        fi
+        ;;
+esac

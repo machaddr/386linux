@@ -1,0 +1,16 @@
+diff --git src/rec-sex-parser.h src/rec-sex-parser.h
+index e4b0ff7..121cbd2 100644
+--- src/rec-sex-parser.h
++++ src/rec-sex-parser.h
+@@ -45,4 +45,11 @@ void *rec_sex_parser_scanner (rec_sex_parser_t parser);
+ 
+ void rec_sex_parser_print_ast (rec_sex_parser_t parser);
+ 
++/* Scanner interfaces from rec-sex-lex.c. The release has no flex header. */
++union YYSTYPE;
++int sexlex (union YYSTYPE *value, void *scanner);
++int sexlex_init (void **scanner);
++int sexlex_destroy (void *scanner);
++void sexset_extra (void *extra, void *scanner);
++
+ #endif /* ! REC_SEX_PARSER_H */

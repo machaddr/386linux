@@ -1,0 +1,49 @@
+--- irssi.conf
++++ irssi.conf
+@@ -1,18 +1,13 @@
+ servers = (
+-  { address = "irc.dal.net";       chatnet = "DALnet";    port = "6667"; },
+-  { address = "ssl.efnet.org";     chatnet = "EFNet";     port = "9999"; use_tls = "yes"; tls_verify = "no"; },
+-  { address = "irc.esper.net";     chatnet = "EsperNet";  port = "6697"; use_tls = "yes"; tls_verify = "yes"; },
+-  { address = "irc.libera.chat";   chatnet = "liberachat";port = "6697"; use_tls = "yes"; tls_verify = "yes"; },
+-  { address = "irc.gamesurge.net"; chatnet = "GameSurge"; port = "6667"; },
+-  { address = "ssl.ircnet.ovh";    chatnet = "IRCnet";    port = "6697"; use_tls = "yes"; tls_verify = "yes"; },
+-  { address = "open.ircnet.net";   chatnet = "IRCnet";    port = "6667"; },
+-  { address = "irc.ircsource.net"; chatnet = "IRCSource"; port = "6667"; },
+-  { address = "irc.netfuze.net";   chatnet = "NetFuze";   port = "6667"; },
+-  { address = "irc.oftc.net";      chatnet = "OFTC";      port = "6697"; use_tls = "yes"; tls_verify = "yes"; },
+-  { address = "irc.quakenet.org";  chatnet = "QuakeNet";  port = "6667"; },
+-  { address = "irc.rizon.net";     chatnet = "Rizon";     port = "6697"; use_tls = "yes"; tls_verify = "yes"; },
+-  { address = "silc.silcnet.org";  chatnet = "SILC";      port = "706";  },
+-  { address = "irc.undernet.org";  chatnet = "Undernet";  port = "6667"; }
++  {
++    address = "irc.libera.chat";
++    chatnet = "liberachat";
++    port = "6697";
++    use_tls = "yes";
++    tls_verify = "yes";
++    tls_cafile = "/etc/ssl/cert.pem";
++    autoconnect = "no";
++  }
+ );
+ 
+ chatnets = {
+@@ -93,17 +88,7 @@
+   };
+ };
+ 
+-channels = (
+-  { name = "#lobby";     chatnet = "EsperNet";  autojoin = "No"; },
+-  { name = "#libera";    chatnet = "liberachat";autojoin = "No"; },
+-  { name = "#irssi";     chatnet = "liberachat";autojoin = "No"; },
+-  { name = "#gamesurge"; chatnet = "GameSurge"; autojoin = "No"; },
+-  { name = "#irssi";     chatnet = "IRCNet";    autojoin = "No"; },
+-  { name = "#ircsource"; chatnet = "IRCSource"; autojoin = "No"; },
+-  { name = "#netfuze";   chatnet = "NetFuze";   autojoin = "No"; },
+-  { name = "#oftc";      chatnet = "OFTC";      autojoin = "No"; },
+-  { name = "silc";       chatnet = "SILC";      autojoin = "No"; }
+-);
++channels = ();
+ 
+ aliases = {
+   ATAG        = "WINDOW SERVER";

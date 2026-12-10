@@ -1,0 +1,71 @@
+Subject: [PATCH] x86: tune for legacy cores and use probed write protection
+
+Use i386 scheduling when generic tuning is disabled and select the
+throughput preemption model for the legacy UP port. Preserve software
+page permission checks on 386 and broken-WP 486 processors, while allowing
+working-WP 486 processors to use upstream exception-table user copies.
+
+diff --git a/arch/x86/Kconfig.cpu b/arch/x86/Kconfig.cpu
+index 4f8279b..61271fc 100644
+--- a/arch/x86/Kconfig.cpu
++++ b/arch/x86/Kconfig.cpu
+@@ -41,6 +41,7 @@ choice
+ config M386
+ 	bool "386Linux legacy uniprocessor"
+ 	depends on X86_32 && !SMP
++	select ARCH_NO_PREEMPT
+ 	help
+ 	  Compile for the original 32-bit instruction set and use the
+ 	  uniprocessor emulation paths for missing atomic instructions.
+diff --git a/arch/x86/Makefile_32.cpu b/arch/x86/Makefile_32.cpu
+index 6845fb6..f50015d 100644
+--- a/arch/x86/Makefile_32.cpu
++++ b/arch/x86/Makefile_32.cpu
+@@ -10,7 +10,7 @@ else
+ align		:= -falign-functions=0 -falign-jumps=0 -falign-loops=0
+ endif
+ 
+-cflags-$(CONFIG_M386)		+= -march=i386
++cflags-$(CONFIG_M386)		+= -march=i386 $(call tune,i386)
+ cflags-$(CONFIG_M586TSC)	+= -march=i586
+ cflags-$(CONFIG_M586MMX)	+= -march=pentium-mmx
+ cflags-$(CONFIG_M686)		+= -march=i686
+diff --git a/arch/x86/lib/usercopy_32.c b/arch/x86/lib/usercopy_32.c
+index 818e0de..397c94d 100644
+--- a/arch/x86/lib/usercopy_32.c
++++ b/arch/x86/lib/usercopy_32.c
+@@ -14,6 +14,8 @@
+ #include <linux/mm.h>
+ #include <linux/pgtable.h>
+ 
++#include <asm/processor.h>
++
+ /*
+  * A 386 ignores read-only PTEs during supervisor writes. On this UP port
+  * disabling interrupts keeps the mapping unchanged from check through store.
+@@ -74,6 +76,10 @@ unsigned long i386_write_user(void __user *to, const void *from, unsigned long l
+ 	if (!mm || !access_ok(to, len))
+ 		return len;
+ 
++	/* A 486 with working CR0.WP can use the native fault-aware bulk copy. */
++	if (likely(boot_cpu_data.wp_works_ok) && from)
++		return __copy_user_ll((__force void *)to, from, len);
++
+ 	while (len) {
+ 		unsigned long count = min(len, PAGE_SIZE - offset_in_page(addr));
+ 		unsigned long irqflags;
+@@ -209,11 +215,11 @@ unsigned long
+ __clear_user(void __user *to, unsigned long n)
+ {
+ #ifdef CONFIG_M386
+-	return i386_write_user(to, NULL, n);
+-#else
++	if (unlikely(!boot_cpu_data.wp_works_ok))
++		return i386_write_user(to, NULL, n);
++#endif
+ 	__do_clear_user(to, n);
+ 	return n;
+-#endif
+ }
+ EXPORT_SYMBOL(__clear_user);
+ 

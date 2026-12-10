@@ -1,0 +1,32 @@
+Subject: [PATCH] x86/fpu: inherit the emulated x87 state in fork and clone
+
+arch_dup_task_struct zeroes the FPU storage after copying the task. Copy the
+parent's architectural software state for userspace children, including its
+rounding mode and the emulator's separate top-of-stack index. A new kernel
+or I/O worker starts with the reset environment. Instruction decoder scratch
+and pointers to the parent's trap frame belong to the current invocation.
+
+diff --git a/arch/x86/kernel/fpu/core.c b/arch/x86/kernel/fpu/core.c
+--- a/arch/x86/kernel/fpu/core.c
++++ b/arch/x86/kernel/fpu/core.c
+@@ -677,8 +677,19 @@ int fpu_clone(struct task_struct *dst, u64 clone_flags, bool minimal,
+ 
+ 	fpstate_reset(dst_fpu);
+ 
+-	if (!cpu_feature_enabled(X86_FEATURE_FPU))
++	if (!cpu_feature_enabled(X86_FEATURE_FPU)) {
++		if (IS_ENABLED(CONFIG_MATH_EMULATION)) {
++			struct swregs_state *soft = &dst_fpu->fpstate->regs.soft;
++
++			fpstate_init_soft(soft);
++			if (!minimal) {
++				/* Only the state through ftop belongs to userspace. */
++				memcpy(soft, &x86_task_fpu(current)->fpstate->regs.soft,
++				       offsetofend(struct swregs_state, ftop));
++			}
++		}
+ 		return 0;
++	}
+ 
+ 	/*
+ 	 * Enforce reload for user space tasks and prevent kernel threads

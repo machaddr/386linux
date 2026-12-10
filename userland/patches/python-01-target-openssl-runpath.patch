@@ -1,0 +1,22 @@
+--- configure.ac
++++ configure.ac
+@@ -6661,7 +6661,7 @@ AS_CASE([$with_openssl_rpath],
+     ],
+     [no], [OPENSSL_RPATH=],
+     [AS_IF(
+-        [test -d "$with_openssl_rpath"],
++        [test "$cross_compiling" = yes || test -d "$with_openssl_rpath"],
+         [
+           OPENSSL_RPATH="$with_openssl_rpath"
+           OPENSSL_LDFLAGS_RPATH="${rpath_arg}$with_openssl_rpath"
+--- configure
++++ configure
+@@ -23200,7 +23200,7 @@ esac
+   no) :
+     OPENSSL_RPATH= ;; #(
+   *) :
+-    if test -d "$with_openssl_rpath"; then :
++    if test "$cross_compiling" = yes || test -d "$with_openssl_rpath"; then :
+ 
+           OPENSSL_RPATH="$with_openssl_rpath"
+           OPENSSL_LDFLAGS_RPATH="${rpath_arg}$with_openssl_rpath"

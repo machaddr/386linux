@@ -1,0 +1,41 @@
+#!/bin/sh
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+mount -n -t proc proc /proc
+mount -n -t sysfs sysfs /sys
+mount -n -o remount,rw /
+if mount -n /run; then
+    # SysVinit may have opened its control FIFO before /run was mounted.
+    kill -USR1 1
+fi
+# Bring up local swap before coldplug workers and the login shell need memory.
+read -r cmdline </proc/cmdline
+case " $cmdline " in
+    *' 386linux.noswap '*) ;;
+    *) swapon -a ;;
+esac
+mkdir -p /dev/pts /run/udev
+mount -n -t devpts -o gid=5,mode=620 devpts /dev/pts
+echo 386linux >/proc/sys/kernel/hostname
+if [ -x /usr/sbin/syslogd ]; then
+    # Keep the local logger optional on machines with only 16 MiB of RAM.
+    while read -r key value unit; do
+        [ "$key" = MemTotal: ] || continue
+        if [ "$unit" = kB ] && [ "$value" -gt 16384 ]; then
+            /usr/sbin/syslogd -s -s -l -m 0 -r 256k:1
+        fi
+        break
+    done </proc/meminfo
+fi
+# Both image partitions have already been enumerated to mount root. libblkid
+# can resolve the FAT label directly from devtmpfs before coldplug starts.
+mount -n /boot
+for daemon in /sbin/udevd /usr/sbin/udevd /lib/udev/udevd /usr/lib/udev/udevd; do
+    if [ -x "$daemon" ]; then
+        if /usr/local/sbin/386linux-start-udev "$daemon"; then
+            udevadm trigger --type=subsystems --action=add
+            udevadm trigger --type=devices --action=add
+        fi
+        break
+    fi
+done
+/usr/local/sbin/386linux-load-modules

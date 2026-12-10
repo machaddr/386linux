@@ -1,0 +1,18 @@
+--- src/ccache/util/cpu.cpp
++++ src/ccache/util/cpu.cpp
+@@ -38,7 +38,14 @@
+ #if defined(_MSC_VER) && defined(_M_X64)
+   __cpuidex(registers, 7, 0);
+ #elif defined(HAVE_CPUID_H)
+-  __cpuid_count(7, 0, registers[0], registers[1], registers[2], registers[3]);
++  // The checked helper first tests EFLAGS.ID on i386, then the maximum leaf.
++  // Executing CPUID directly faults on a 386 and early 486 processors.
++  if (!__get_cpuid_count(7, 0, reinterpret_cast<unsigned*>(&registers[0]),
++                         reinterpret_cast<unsigned*>(&registers[1]),
++                         reinterpret_cast<unsigned*>(&registers[2]),
++                         reinterpret_cast<unsigned*>(&registers[3]))) {
++    return false;
++  }
+ #elif __x86_64__
+   __asm__ __volatile__("cpuid"
+                        : "=a"(registers[0]),

@@ -1,0 +1,204 @@
+# Dependency order for the sequential builder; selection is packages.list.
+# Console and everyday GNU commands
+coreutils
+ncurses
+readline
+bash
+grep
+sed
+gawk
+findutils
+diffutils
+tar
+gzip
+make
+patch
+zlib
+util-linux
+e2fsprogs
+sysvinit
+kmod
+eudev
+
+# Editors, terminal tools, archives and text processing
+ed
+less
+nano
+vim
+neofetch
+cpio
+mtools
+datamash
+rcs
+wdiff
+units
+bc
+time
+which
+hello
+cppi
+ddrescue
+gcal
+recutils
+
+# Networking, terminal sessions and development tools
+inetutils
+libxcrypt
+screen
+libunistring
+gdbm
+gmp
+nettle
+mpfr
+mpc
+m4
+bison
+cflow
+gperf
+indent
+binutils
+gcc
+perl
+autoconf
+automake
+libtool
+pkgconf
+check
+cmocka
+bats-core
+flex
+gengetopt
+ninja
+universal-ctags
+patchutils
+diffstat
+cppcheck
+global
+gdb
+texinfo
+procps-ng
+libiconv
+
+# Filesystem maintenance, process diagnostics and local manuals
+xz
+dosfstools
+parted
+lsof
+htop
+psmisc
+mandoc
+
+# Archives, file inspection, structured data and package maintenance
+bzip2
+lz4
+zstd
+sqlite
+jq
+tree
+file
+sysklogd
+parallel
+stow
+
+# IPv4 interface configuration, DHCP, DNS, TLS, remote access and file transfer
+iproute2
+ethtool
+dhcpcd
+libressl
+curl
+wget
+ldns
+dropbear
+rsync
+git
+tig
+
+# CPython uses the compression, database and terminal libraries above.
+libffi
+python-openssl
+python
+
+# Hardware and process diagnostics
+strace
+pciutils
+dmidecode
+hdparm
+smartmontools
+
+# Packet analysis, relays and connection diagnostics
+libpcap
+tcpdump
+socat
+mtr
+
+# Terminal sessions, transfers, text conversion and archive formats
+libevent
+tmux
+lftp
+dos2unix
+fdupes
+pv
+dialog
+moreutils
+libarchive
+picocom
+
+# Midnight Commander uses GLib, PCRE2 and the existing wide ncurses.
+pcre2
+glib
+mc
+
+# Native C/C++ project configuration and repeat-build acceleration
+cmake
+ccache
+meson
+
+# Secure remote access, network development and TLS IRC
+libidn2
+openssh
+nmap
+iperf
+iperf3
+fping
+ipcalc
+whois
+irssi
+
+# Text-mode HTTPS browsing with the shared CA trust bundle
+lynx
+
+# Additional archive formats and portable compression
+lzo
+lzop
+lzip
+brotli
+ncompress
+7zip
+
+# Native C/C++ libraries and testing frameworks
+fmt
+googletest
+doctest
+catch2
+unity
+uthash
+libuv
+
+# Vim development extensions
+vim-ale
+vim-tagbar
+vim-fugitive
+vim-mucomplete
+vim-commentary
+vim-surround
+uncrustify
+
+# Bundled Vim explorer, pinned to the same maintained Vim source release
+netrw
+
+# Runtime overrides and standard network protocol/service names
+iana-etc
+libatomic
+
+# POSIX system shell, with no build-time consumers
+dash

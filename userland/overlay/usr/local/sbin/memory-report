@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Collect evidence without overriding the BIOS map or probing device memory.
+set -eu
+export LC_ALL=C
+
+printf '%s\n' '386Linux memory report' '--- Kernel-usable memory (after reservations) ---'
+grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|Slab|PageTables|KernelStack|SwapTotal):' /proc/meminfo
+
+printf '\n%s\n' '--- Firmware memory map ---'
+if [ -d /sys/firmware/memmap ]; then
+    for region in /sys/firmware/memmap/*; do
+        [ -d "$region" ] || continue
+        read -r start <"$region/start"
+        read -r end <"$region/end"
+        read -r type <"$region/type"
+        printf '%s %s %s\n' "$start" "$end" "$type"
+    done | awk '
+        { print }
+        $3 == "System" && $4 == "RAM" {
+            ram += strtonum($2) - strtonum($1) + 1
+        }
+        END { printf "Firmware System RAM: %.0f KiB (%.2f MiB)\n", ram / 1024, ram / 1048576 }
+    '
+else
+    printf '%s\n' 'Firmware map unavailable; inspect the early BIOS lines below.'
+fi
+
+printf '\n%s\n' '--- Boot detection and kernel reservations ---'
+if ! dmesg | grep -Ei 'BIOS-e820|BIOS-e801|BIOS-88|physical RAM|Memory:|reserved|fpu|math emulation|write.protection|software checks'; then
+    printf '%s\n' 'Boot messages unavailable (try as root) or already overwritten.'
+fi
+printf '\n%s\n' '--- CPU and boot parameters ---'
+grep -E '^(cpu family|model name|fpu|wp)[[:space:]]*:' /proc/cpuinfo
+cat /proc/cmdline
+printf '\n%s\n' \
+    'MemTotal excludes kernel code, data and reserved pages; it is not installed RAM.' \
+    'Compare the firmware RAM ranges and boot Memory line before adding memory overrides.'

@@ -1,0 +1,201 @@
+Subject: [PATCH] x86/math-emu: translate user TLS operands and unwind faults through C
+
+i386 glibc programs such as top address thread-local floating-point values
+through a segment override. Translate these operands before uaccess and
+return through the current trap frame if instruction emulation aborts.
+
+diff --git a/arch/x86/include/asm/math_emu.h b/arch/x86/include/asm/math_emu.h
+index 3c42743..52fe62c 100644
+--- a/arch/x86/include/asm/math_emu.h
++++ b/arch/x86/include/asm/math_emu.h
+@@ -4,12 +4,10 @@
+ 
+ #include <asm/ptrace.h>
+ 
+-/* This structure matches the layout of the data saved to the stack
+-   following a device-not-present interrupt, part of it saved
+-   automatically by the 80386/80486.
+-   */
++/* Per-invocation state for the software x87 trap handler. */
+ struct math_emu_info {
+ 	long ___orig_eip;
+ 	struct pt_regs *regs;
++	long abort_context[5];	/* GCC nonlocal goto context */
+ };
+ #endif /* _ASM_X86_MATH_EMU_H */
+diff --git a/arch/x86/math-emu/fpu_emu.h b/arch/x86/math-emu/fpu_emu.h
+index def569c..a792d9b 100644
+--- a/arch/x86/math-emu/fpu_emu.h
++++ b/arch/x86/math-emu/fpu_emu.h
+@@ -140,7 +140,7 @@ typedef struct {
+ #define VM86      SIXTEEN
+ #define PM16      (SIXTEEN | PROTECTED)
+ #define SEG32     PROTECTED
+-extern u_char const data_sizes_16[32];
++extern u_char const data_sizes_16[32], data_sizes_32[32];
+ 
+ #define register_base ((u_char *) registers )
+ #define fpu_register(x)  ( * ((FPU_REG *)( register_base + 10 * (x & 7) )) )
+diff --git a/arch/x86/math-emu/fpu_entry.c b/arch/x86/math-emu/fpu_entry.c
+index 5034df6..e07d129 100644
+--- a/arch/x86/math-emu/fpu_entry.c
++++ b/arch/x86/math-emu/fpu_entry.c
+@@ -99,7 +99,7 @@ u_char emulating = 0;
+ static int valid_prefix(u_char *Byte, u_char __user ** fpu_eip,
+ 			overrides * override);
+ 
+-void math_emulate(struct math_emu_info *info)
++static void emulate_instructions(struct math_emu_info *info)
+ {
+ 	u_char FPU_modrm, byte1;
+ 	unsigned short code;
+@@ -256,6 +256,21 @@ void math_emulate(struct math_emu_info *info)
+ 			    FPU_get_address(FPU_modrm, &FPU_EIP, &data_sel_off,
+ 					    addr_modes);
+ 
++		if (!addr_modes.default_mode &&
++		    (addr_modes.override.segment == PREFIX_FS_ ||
++		     addr_modes.override.segment == PREFIX_GS_)) {
++			unsigned int op = (FPU_modrm >> 3) & 7;
++			unsigned int type = ((FPU_modrm & 0x38) | (byte1 & 6)) >> 1;
++			bool write = (byte1 & 1) && (op == 1 || (op & 2));
++			const u_char *sizes = addr_modes.override.operand_size ?
++				data_sizes_16 : data_sizes_32;
++			unsigned int size = (byte1 & 1) ? sizes[type] :
++				data_sizes_16[(byte1 >> 1) & 3];
++
++			data_address = FPU_segment_operand(&data_sel_off,
++					addr_modes.override.segment, size, write);
++		}
++
+ 		if (addr_modes.default_mode) {
+ 			if (FPU_EIP - 1 > code_limit)
+ 				math_abort(FPU_info, SIGSEGV);
+@@ -619,17 +634,24 @@ static int valid_prefix(u_char *Byte, u_char __user **fpu_eip,
+ 	}
+ }
+ 
+-void math_abort(struct math_emu_info *info, unsigned int signal)
++void math_emulate(struct math_emu_info *info)
++{
++	/* An access fault can occur several calls into the instruction decoder.
++	 * Return through the trap handler's ordinary C epilogue in either case.
++	 */
++	if (!__builtin_setjmp(info->abort_context))
++		emulate_instructions(info);
++	FPU_info = NULL;
++}
++
++noinline __noreturn void math_abort(struct math_emu_info *info, unsigned int signal)
+ {
+ 	FPU_EIP = FPU_ORIG_EIP;
+ 	current->thread.trap_nr = X86_TRAP_MF;
+ 	current->thread.error_code = 0;
+-	send_sig(signal, current, 1);
++	force_sig(signal);
+ 	RE_ENTRANT_CHECK_OFF;
+-      __asm__("movl %0,%%esp ; ret": :"g"(((long)info) - 4));
+-#ifdef PARANOID
+-	printk("ERROR: wm-FPU-emu math_abort failed!\n");
+-#endif /* PARANOID */
++	__builtin_longjmp(info->abort_context, 1);
+ }
+ 
+ #define S387 ((struct swregs_state *)s387)
+diff --git a/arch/x86/math-emu/fpu_proto.h b/arch/x86/math-emu/fpu_proto.h
+index 94c4023..5fa185a 100644
+--- a/arch/x86/math-emu/fpu_proto.h
++++ b/arch/x86/math-emu/fpu_proto.h
+@@ -61,7 +61,7 @@ extern void fst_i_(void);
+ extern void fstp_i(void);
+ /* fpu_entry.c */
+ extern void math_emulate(struct math_emu_info *info);
+-extern void math_abort(struct math_emu_info *info, unsigned int signal);
++extern __noreturn void math_abort(struct math_emu_info *info, unsigned int signal);
+ /* fpu_etc.c */
+ extern void FPU_etc(void);
+ /* fpu_tags.c */
+@@ -83,6 +83,8 @@ extern void FPU_copy_to_reg0(FPU_REG const *r, u_char tag);
+ extern void FPU_triga(void);
+ extern void FPU_trigb(void);
+ /* get_address.c */
++extern void __user *FPU_segment_operand(struct address *addr, u_char segment,
++				       unsigned int size, bool write);
+ extern void __user *FPU_get_address(u_char FPU_modrm, unsigned long *fpu_eip,
+ 				    struct address *addr,
+ 				    fpu_addr_modes addr_modes);
+diff --git a/arch/x86/math-emu/get_address.c b/arch/x86/math-emu/get_address.c
+index 4a9fd90..f3addf2 100644
+--- a/arch/x86/math-emu/get_address.c
++++ b/arch/x86/math-emu/get_address.c
+@@ -120,6 +120,57 @@ static int sib(int mod, unsigned long *fpu_eip)
+ 	return offset;
+ }
+ 
++/*
++ * Flat Linux processes use FS or GS for thread-local data. The offset is
++ * relative to the loaded segment (often a negative displacement from the
++ * thread pointer). Check limits in offset space before adding the base.
++ */
++void __user *FPU_segment_operand(struct address *addr, u_char segment,
++				 unsigned int size, bool write)
++{
++	struct desc_struct desc;
++	unsigned long offset = addr->offset, limit, last;
++	unsigned short sel;
++
++	if (segment == PREFIX_FS_)
++		sel = FPU_info->regs->fs;
++	else
++		savesegment(gs, sel);
++	addr->selector = sel;
++
++	if (sel & SEGMENT_TI_MASK) {
++		desc = FPU_get_ldt_descriptor(sel);
++	} else {
++		unsigned int index = sel >> 3;
++		int cpu;
++
++		if (!index || index >= GDT_ENTRIES)
++			math_abort(FPU_info, SIGSEGV);
++		cpu = get_cpu();
++		desc = get_cpu_gdt_ro(cpu)[index];
++		put_cpu();
++	}
++
++	if (!desc.p || !desc.s || desc.dpl != 3 || seg_execute_only(&desc) ||
++	    (write && !seg_writable(&desc)))
++		math_abort(FPU_info, SIGSEGV);
++
++	limit = get_desc_limit(&desc);
++	if (desc.g)
++		limit = (limit << 12) | 0xfff;
++	if (seg_expands_down(&desc)) {
++		if (offset <= limit)
++			math_abort(FPU_info, SIGSEGV);
++		last = desc.d ? U32_MAX : U16_MAX;
++	} else {
++		last = limit;
++	}
++	if (offset > last || (size && size - 1 > last - offset))
++		math_abort(FPU_info, SIGSEGV);
++
++	return (void __user *)(get_desc_base(&desc) + offset);
++}
++
+ static unsigned long vm86_segment(u_char segment, struct address *addr)
+ {
+ 	segment--;
+diff --git a/arch/x86/math-emu/load_store.c b/arch/x86/math-emu/load_store.c
+index 4092df7..39f17a1 100644
+--- a/arch/x86/math-emu/load_store.c
++++ b/arch/x86/math-emu/load_store.c
+@@ -55,7 +55,7 @@ u_char const data_sizes_16[32] = {
+ 	14, 0, 94, 10, 2, 10, 2, 8
+ };
+ 
+-static u_char const data_sizes_32[32] = {
++u_char const data_sizes_32[32] = {
+ 	4, 4, 8, 2,
+ 	0, 4, 8, 2, /* /1: d9:undef, db,dd,df:fisttp */
+ 	4, 4, 8, 2,

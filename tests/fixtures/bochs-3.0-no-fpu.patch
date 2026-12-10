@@ -1,0 +1,52 @@
+diff --git a/cpu/decoder/fetchdecode32.cc b/cpu/decoder/fetchdecode32.cc
+index c45ef75..cd49e4a 100644
+--- a/cpu/decoder/fetchdecode32.cc
++++ b/cpu/decoder/fetchdecode32.cc
+@@ -1715,6 +1715,10 @@ int decoder_xop32(const Bit8u *iptr, unsigned &remain, bxInstruction_c *i, unsig
+ int decoder32_fp_escape(const Bit8u *iptr, unsigned &remain, bxInstruction_c *i, unsigned b1, unsigned sse_prefix, const void *opcode_table)
+ {
+ #if BX_SUPPORT_FPU == 0
++  // ESC still consumes the full ModR/M addressing operand without an x87.
++  struct bx_modrm modrm;
++  if (!parseModrm32(iptr, remain, i, &modrm))
++    return -1;
+   return BX_IA_FPUESC;
+ #else
+   int ia_opcode = BX_IA_ERROR;
+diff --git a/cpu/fpu_emu.cc b/cpu/fpu_emu.cc
+index 21db1ad..bf4ab12 100644
+--- a/cpu/fpu_emu.cc
++++ b/cpu/fpu_emu.cc
+@@ -28,20 +28,22 @@
+ /* 9B */
+ void BX_CPP_AttrRegparmN(1) BX_CPU_C::FWAIT(bxInstruction_c *i)
+ {
+-#if BX_SUPPORT_FPU
+   if (BX_CPU_THIS_PTR cr0.get_TS() && BX_CPU_THIS_PTR cr0.get_MP())
+     exception(BX_NM_EXCEPTION, 0);
+ 
++#if BX_SUPPORT_FPU
+   BX_CPU_THIS_PTR FPU_check_pending_exceptions();
++#endif
+ 
+   BX_NEXT_INSTR(i);
+-#endif
+ }
+ 
+ /* relevant only when FPU support is disabled */
+ #if BX_SUPPORT_FPU == 0
+ void BX_CPP_AttrRegparmN(1) BX_CPU_C::FPU_ESC(bxInstruction_c *i)
+ {
++  if (BX_CPU_THIS_PTR cr0.get_EM() || BX_CPU_THIS_PTR cr0.get_TS())
++    exception(BX_NM_EXCEPTION, 0);
+   BX_NEXT_INSTR(i);
+ }
+ #endif
+diff --git a/cpu/decoder/ia_opcodes.def b/cpu/decoder/ia_opcodes.def
+--- a/cpu/decoder/ia_opcodes.def
++++ b/cpu/decoder/ia_opcodes.def
+@@ -725,3 +725,3 @@
+ 
+-bx_define_opcode(BX_IA_FWAIT, "fwait", "fwait", NULL, &BX_CPU_C::FWAIT, BX_ISA_X87, OP_NONE, OP_NONE, OP_NONE, OP_NONE, 0)
++bx_define_opcode(BX_IA_FWAIT, "fwait", "fwait", NULL, &BX_CPU_C::FWAIT, 0, OP_NONE, OP_NONE, OP_NONE, OP_NONE, 0)
+ #if BX_SUPPORT_FPU
